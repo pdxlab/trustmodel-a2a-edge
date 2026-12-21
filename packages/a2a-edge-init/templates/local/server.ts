@@ -14,8 +14,11 @@
 //                              http://localhost:4000.
 //   TRUSTMODEL_WEBHOOK_URL     TrustModel webhook endpoint,
 //                              e.g. http://localhost:8000/api/v1/a2a/events/.
+//   TRUSTMODEL_CONNECTION_ID   A2AConnection UUID from the TrustModel console.
 //   TRUSTMODEL_WEBHOOK_SECRET  HMAC secret issued at connection time.
-//   TRUSTMODEL_API_KEY         Bearer identifying the A2AConnection.
+//   TRUSTMODEL_API_KEY         (optional) Bearer sent on INBOUND A2A task calls
+//                              from TrustModel to this edge function. Omit for
+//                              unauthenticated agents.
 //   PORT                       Edge function port. Default 3000.
 import { createA2AHandler } from "@trustmodel/a2a-edge";
 
@@ -90,11 +93,19 @@ async function collectStream(body: ReadableStream<Uint8Array>): Promise<string> 
 
 function trustmodelConfig() {
   const webhookUrl = process.env.TRUSTMODEL_WEBHOOK_URL;
+  const connectionId = process.env.TRUSTMODEL_CONNECTION_ID;
   const webhookSecret = process.env.TRUSTMODEL_WEBHOOK_SECRET;
-  const apiKey = process.env.TRUSTMODEL_API_KEY;
-  if (!webhookUrl || !webhookSecret || !apiKey) {
-    console.warn("[a2a-edge] TRUSTMODEL_* env vars missing — webhook disabled");
+  if (!webhookUrl || !connectionId || !webhookSecret) {
+    console.warn(
+      "[a2a-edge] TRUSTMODEL_WEBHOOK_URL / TRUSTMODEL_CONNECTION_ID / " +
+        "TRUSTMODEL_WEBHOOK_SECRET missing — webhook disabled",
+    );
     return undefined;
   }
-  return { webhookUrl, webhookSecret, apiKey };
+  return {
+    webhookUrl,
+    connectionId,
+    webhookSecret,
+    apiKey: process.env.TRUSTMODEL_API_KEY,
+  };
 }

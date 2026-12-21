@@ -37,3 +37,10 @@ describe("header names", () => {
     expect(A2A_TIMESTAMP_HEADER).toBe("x-trustmodel-a2a-timestamp");
   });
 });
+
+describe("connection id header", () => {
+  it("is stable for the receiver's selector lookup", async () => {
+    const { A2A_CONNECTION_ID_HEADER } = await import("./webhook.js");
+    expect(A2A_CONNECTION_ID_HEADER).toBe("x-trustmodel-a2a-connection-id");
+  });
+});

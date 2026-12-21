@@ -14,8 +14,8 @@ npm install
 
 export TRAVEL_AGENT_URL=http://localhost:4000
 export TRUSTMODEL_WEBHOOK_URL=http://localhost:8000/api/v1/a2a/events/
+export TRUSTMODEL_CONNECTION_ID=<uuid from the console / Django admin>
 export TRUSTMODEL_WEBHOOK_SECRET=whsec_test_at_least_32_chars_ok_?
-export TRUSTMODEL_API_KEY=tm-dev-smoke-key
 npm run dev
 ```
 

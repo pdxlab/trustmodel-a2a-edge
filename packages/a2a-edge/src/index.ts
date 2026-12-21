@@ -1,6 +1,7 @@
 export { createA2AHandler } from "./handler.js";
 export { finalizeAgentCard } from "./agent-card.js";
 export {
+  A2A_CONNECTION_ID_HEADER,
   A2A_SIGNATURE_HEADER,
   A2A_TIMESTAMP_HEADER,
   signWebhookBody,

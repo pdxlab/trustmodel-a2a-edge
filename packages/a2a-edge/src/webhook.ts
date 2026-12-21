@@ -5,6 +5,12 @@ import type { A2AWebhookEvent, TrustModelConfig } from "./types.js";
 export const A2A_SIGNATURE_HEADER = "x-trustmodel-a2a-signature";
 /** Header the TrustModel receiver reads for replay-window enforcement. */
 export const A2A_TIMESTAMP_HEADER = "x-trustmodel-a2a-timestamp";
+/**
+ * Header the TrustModel receiver reads to select which A2AConnection to verify
+ * against. Carries the connection UUID assigned by the TrustModel console.
+ * Not a secret — HMAC authenticates the body — but a stable selector.
+ */
+export const A2A_CONNECTION_ID_HEADER = "x-trustmodel-a2a-connection-id";
 
 /**
  * Computes the canonical HMAC-SHA256 signature over `timestamp + "." + body`.
@@ -41,7 +47,7 @@ export async function pushWebhookEvent(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${tm.apiKey}`,
+        [A2A_CONNECTION_ID_HEADER]: tm.connectionId,
         [A2A_SIGNATURE_HEADER]: signature,
         [A2A_TIMESTAMP_HEADER]: timestamp,
       },

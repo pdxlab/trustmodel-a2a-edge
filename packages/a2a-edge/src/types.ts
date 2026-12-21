@@ -47,17 +47,25 @@ export interface TrustModelConfig {
   /** Full URL of the TrustModel webhook endpoint (e.g. `https://app.trustmodel.ai/v1/a2a/events/`). */
   webhookUrl: string;
   /**
+   * A2AConnection UUID assigned by the TrustModel console at connection time.
+   * Sent as the `X-TrustModel-A2A-Connection-Id` header so the receiver can
+   * O(1) select which webhook_secret to verify against. Not a secret — HMAC
+   * authenticates the body.
+   */
+  connectionId: string;
+  /**
    * Shared secret used to HMAC-sign outbound events. The TrustModel console
    * generates this at connection time; store it in your edge runtime's secret
    * manager and read it from an env var.
    */
   webhookSecret: string;
   /**
-   * TrustModel API key scoped to this organization. Sent as `Authorization: Bearer`
-   * on the webhook. Required even though HMAC authenticates the body, so
-   * TrustModel can route the event to the right org without parsing the body.
+   * Bearer sent on outbound A2A task calls FROM TrustModel TO this edge
+   * function. Optional — omit for agents that accept unauthenticated A2A.
+   * NOT used for outbound webhook pushes; the webhook is authenticated by
+   * HMAC + connection id.
    */
-  apiKey: string;
+  apiKey?: string;
   /** Hostname + port the edge function serves from (e.g. `https://agent.acme.com`).
    * Used to populate the `source.url` field in webhook events. Optional — defaults
    * to the request's `Host` header at runtime. */
