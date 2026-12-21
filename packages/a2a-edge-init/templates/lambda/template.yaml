@@ -1,0 +1,45 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: __AGENT_NAME__ A2A edge function
+
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: 512
+    Runtime: nodejs22.x
+
+Resources:
+  A2AEdgeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: dist/handler.handler
+      Environment:
+        Variables:
+          AGENT_BACKEND_URL: !Ref AgentBackendUrl
+          TRUSTMODEL_WEBHOOK_URL: !Ref TrustmodelWebhookUrl
+          TRUSTMODEL_CONNECTION_ID: !Ref TrustmodelConnectionId
+          TRUSTMODEL_WEBHOOK_SECRET: !Ref TrustmodelWebhookSecret
+      Events:
+        A2AApi:
+          Type: HttpApi
+          Properties:
+            Path: /{proxy+}
+            Method: ANY
+
+Parameters:
+  AgentBackendUrl:
+    Type: String
+  TrustmodelWebhookUrl:
+    Type: String
+  TrustmodelConnectionId:
+    Type: String
+    NoEcho: true
+  TrustmodelWebhookSecret:
+    Type: String
+    NoEcho: true
+
+Outputs:
+  A2AEdgeApi:
+    Description: Public URL of the A2A edge function
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"

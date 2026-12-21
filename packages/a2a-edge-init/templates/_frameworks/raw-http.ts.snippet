@@ -1,0 +1,14 @@
+  onTask: async ({ message }) => {
+    const prompt = message.parts
+      .map((p) => ("text" in p && typeof p.text === "string" ? p.text : ""))
+      .filter(Boolean)
+      .join("\n");
+    const r = await fetch(agentUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt }),
+    });
+    if (!r.ok) throw new Error(`agent returned ${r.status}`);
+    const data = (await r.json()) as { output?: string; response?: string; text?: string };
+    return { parts: [{ text: data.output ?? data.response ?? data.text ?? "" }] };
+  },

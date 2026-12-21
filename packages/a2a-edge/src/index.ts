@@ -1,4 +1,5 @@
 export { createA2AHandler } from "./handler.js";
+export { createA2AFetchHandler } from "./fetch-handler.js";
 export { finalizeAgentCard } from "./agent-card.js";
 export {
   A2A_CONNECTION_ID_HEADER,

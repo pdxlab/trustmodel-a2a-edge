@@ -37,7 +37,11 @@ export function createA2AHandler(config: A2AEdgeConfig): Express {
     const card = finalizeAgentCard(config.agentCard, endpoint);
     res.json(card);
   };
-  app.get(AGENT_CARD_PATH, serveCard);
+  // `AGENT_CARD_PATH` from the SDK is ".well-known/agent-card.json" (no
+  // leading slash). Express needs the leading slash to register an absolute
+  // route — without it Express treats the path as relative and nothing
+  // matches an inbound GET /.well-known/agent-card.json.
+  app.get(`/${AGENT_CARD_PATH}`, serveCard);
   app.get("/.well-known/agent.json", serveCard);
 
   app.get("/healthz", (_req, res) => {
@@ -70,8 +74,10 @@ async function handleJsonRpcRequest(
     return;
   }
 
-  const taskId = (message as { taskId?: string }).taskId ?? randomUUID();
-  const contextId = (message as { contextId?: string }).contextId ?? randomUUID();
+  // `||` not `??`: aurora's client sends taskId="" when it has no prior
+  // task to continue, so we must treat "" as "missing" and mint one.
+  const taskId = (message as { taskId?: string }).taskId || randomUUID();
+  const contextId = (message as { contextId?: string }).contextId || randomUUID();
   const ctx: TaskContext = { message, taskId, contextId };
 
   const startedAt = Date.now();

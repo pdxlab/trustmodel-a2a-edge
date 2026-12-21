@@ -5,3 +5,4 @@ dist/
 .env
 .env.local
 coverage/
+trustmodel-a2a-edge-*.tgz

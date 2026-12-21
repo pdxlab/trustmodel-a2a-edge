@@ -1,0 +1,5 @@
+name = "__PACKAGE_NAME__"
+main = "src/worker.ts"
+compatibility_date = "2026-01-01"
+# node:crypto is used by @trustmodel/a2a-edge for HMAC webhook signing.
+compatibility_flags = [ "nodejs_compat" ]
