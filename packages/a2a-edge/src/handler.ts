@@ -1,0 +1,191 @@
+import { createHash, randomUUID } from "node:crypto";
+import express, { type Express, type Request, type Response } from "express";
+import type { Message, Part } from "@a2a-js/sdk";
+import { AGENT_CARD_PATH, Role } from "@a2a-js/sdk";
+
+import { finalizeAgentCard } from "./agent-card.js";
+import type { A2AEdgeConfig, A2AWebhookEvent, TaskContext, TaskReply } from "./types.js";
+import { newEventId, nowIsoTimestamp, pushWebhookEvent } from "./webhook.js";
+
+/**
+ * Builds an Express app that serves the A2A protocol on behalf of the caller's
+ * agent. Mount and `listen()` yourself; the runtime does not open sockets.
+ *
+ * ```ts
+ * const app = createA2AHandler({
+ *   agentCard: { name: "travel-agent", description: "...", version: "1.0.0" },
+ *   onTask: async ({ message }) => ({ parts: [{ text: "ok" }] }),
+ *   trustmodel: { webhookUrl: "...", webhookSecret: "...", apiKey: "..." },
+ * });
+ * app.listen(3000);
+ * ```
+ *
+ * The returned app mounts:
+ *   GET  /.well-known/agent-card.json  → the agent card
+ *   GET  /.well-known/agent.json       → same (legacy path)
+ *   POST /a2a                          → JSON-RPC 2.0 task endpoint
+ *   GET  /healthz                      → liveness probe
+ */
+export function createA2AHandler(config: A2AEdgeConfig): Express {
+  const app = express();
+  app.use(express.json({ limit: "1mb" }));
+
+  const taskEndpointPath = "/a2a";
+
+  const serveCard = (req: Request, res: Response) => {
+    const endpoint = resolveEndpoint(req, taskEndpointPath, config.trustmodel?.publicUrl);
+    const card = finalizeAgentCard(config.agentCard, endpoint);
+    res.json(card);
+  };
+  app.get(AGENT_CARD_PATH, serveCard);
+  app.get("/.well-known/agent.json", serveCard);
+
+  app.get("/healthz", (_req, res) => {
+    res.json({ status: "ok", agent: config.agentCard.name });
+  });
+
+  app.post(taskEndpointPath, async (req, res) => {
+    await handleJsonRpcRequest(req, res, config);
+  });
+
+  return app;
+}
+
+async function handleJsonRpcRequest(
+  req: Request,
+  res: Response,
+  config: A2AEdgeConfig,
+): Promise<void> {
+  const rpcId = extractRpcId(req.body);
+  const method = typeof req.body?.method === "string" ? req.body.method : null;
+
+  if (!method || (method !== "message/send" && method !== "SendMessage")) {
+    res.json(jsonRpcError(rpcId, -32601, `Method not supported: ${method ?? "<none>"}`));
+    return;
+  }
+
+  const message = (req.body?.params?.message ?? null) as Message | null;
+  if (!message) {
+    res.json(jsonRpcError(rpcId, -32602, "params.message is required"));
+    return;
+  }
+
+  const taskId = (message as { taskId?: string }).taskId ?? randomUUID();
+  const contextId = (message as { contextId?: string }).contextId ?? randomUUID();
+  const ctx: TaskContext = { message, taskId, contextId };
+
+  const startedAt = Date.now();
+  try {
+    const reply = await config.onTask(ctx);
+    const replyMessage: Message = {
+      messageId: randomUUID(),
+      role: Role.ROLE_AGENT,
+      parts: reply.parts,
+      taskId,
+      contextId,
+      metadata: reply.metadata,
+      extensions: [],
+      referenceTaskIds: [],
+    };
+
+    res.json({ jsonrpc: "2.0", id: rpcId, result: replyMessage });
+
+    if (config.trustmodel) {
+      void pushCompletedEvent(ctx, reply, startedAt, config, req);
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    res.json(jsonRpcError(rpcId, -32603, `Agent execution failed: ${message}`));
+    if (config.trustmodel) {
+      void pushFailedEvent(ctx, message, startedAt, config, req);
+    }
+  }
+}
+
+function pushCompletedEvent(
+  ctx: TaskContext,
+  reply: TaskReply,
+  startedAt: number,
+  config: A2AEdgeConfig,
+  req: Request,
+): Promise<void> {
+  const event: A2AWebhookEvent = {
+    eventId: newEventId(),
+    eventType: "task.completed",
+    timestamp: nowIsoTimestamp(),
+    taskId: ctx.taskId,
+    contextId: ctx.contextId,
+    agentName: config.agentCard.name,
+    source: { url: config.trustmodel?.publicUrl ?? absoluteBaseUrl(req) },
+    metrics: { latencyMs: Date.now() - startedAt },
+    inputHash: hashParts(ctx.message.parts),
+    outputHash: hashParts(reply.parts),
+    metadata: reply.metadata,
+  };
+  return pushWebhookEvent(event, config.trustmodel!);
+}
+
+function pushFailedEvent(
+  ctx: TaskContext,
+  errMessage: string,
+  startedAt: number,
+  config: A2AEdgeConfig,
+  req: Request,
+): Promise<void> {
+  const event: A2AWebhookEvent = {
+    eventId: newEventId(),
+    eventType: "task.failed",
+    timestamp: nowIsoTimestamp(),
+    taskId: ctx.taskId,
+    contextId: ctx.contextId,
+    agentName: config.agentCard.name,
+    source: { url: config.trustmodel?.publicUrl ?? absoluteBaseUrl(req) },
+    metrics: { latencyMs: Date.now() - startedAt },
+    inputHash: hashParts(ctx.message.parts),
+    error: { message: errMessage },
+  };
+  return pushWebhookEvent(event, config.trustmodel!);
+}
+
+function jsonRpcError(id: string | number | null, code: number, msg: string): object {
+  return { jsonrpc: "2.0", id, error: { code, message: msg } };
+}
+
+function extractRpcId(body: unknown): string | number | null {
+  if (body && typeof body === "object" && "id" in body) {
+    const id = (body as { id: unknown }).id;
+    if (typeof id === "string" || typeof id === "number") return id;
+  }
+  return null;
+}
+
+function resolveEndpoint(req: Request, path: string, publicUrl: string | undefined): string {
+  if (publicUrl) return new URL(path, publicUrl).toString();
+  return `${absoluteBaseUrl(req)}${path}`;
+}
+
+function absoluteBaseUrl(req: Request): string {
+  const proto = (req.headers["x-forwarded-proto"] as string | undefined) ?? req.protocol;
+  const host = req.headers.host ?? "localhost";
+  return `${proto}://${host}`;
+}
+
+/**
+ * Hashes the concatenation of text parts for a message. Data / file parts are
+ * hashed as their JSON serialization. Returns undefined if there is nothing to
+ * hash.
+ */
+function hashParts(parts: readonly Part[]): string | undefined {
+  if (!parts || parts.length === 0) return undefined;
+  const h = createHash("sha256");
+  const SEP = "";
+  parts.forEach((part, i) => {
+    if (i > 0) h.update(SEP);
+    if ("text" in part && typeof part.text === "string") {
+      h.update(part.text, "utf8");
+    } else {
+      h.update(JSON.stringify(part), "utf8");
+    }
+  });
+  return h.digest("hex");
+}

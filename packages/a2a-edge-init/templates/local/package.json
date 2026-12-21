@@ -1,0 +1,17 @@
+{
+  "name": "my-a2a-edge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --experimental-strip-types server.ts",
+    "dev": "node --watch --experimental-strip-types server.ts"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "@trustmodel/a2a-edge": "^0.1.0",
+    "express": "^5.0.0"
+  }
+}

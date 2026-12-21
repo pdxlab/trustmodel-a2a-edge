@@ -1,0 +1,20 @@
+{
+  "name": "trustmodel-a2a-edge-workspace",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Workspace root for @trustmodel/a2a-edge runtime library and @trustmodel/a2a-edge-init CLI scaffolder. Clients deploy an edge function wrapping their agent fleet; TrustModel drives eval / monitoring / governance / cert over A2A.",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "clean": "rm -rf packages/*/dist packages/*/node_modules node_modules"
+  },
+  "license": "MIT",
+  "author": "TrustModel"
+}
