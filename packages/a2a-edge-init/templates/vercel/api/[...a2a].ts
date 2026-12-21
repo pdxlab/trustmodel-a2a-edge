@@ -5,7 +5,7 @@
 // Not the Vercel Edge Runtime: that one speaks the Fetch API, so swap
 // createA2AHandler for createA2AFetchHandler and change this file to export
 // a (req) => Response function if you need it.
-import { createA2AHandler } from "@trustmodel/a2a-edge";
+import { createA2AHandler, readText, textPart } from "@trustmodel/a2a-edge";
 
 const agentUrl = process.env.AGENT_BACKEND_URL ?? "";
 
@@ -20,17 +20,16 @@ const app = createA2AHandler({
         name: "Default skill",
         description: "Forwards the caller's prompt to the backing agent.",
         tags: ["default"],
+        examples: [],
         inputModes: ["text/plain"],
         outputModes: ["text/plain", "application/json"],
+        securityRequirements: [],
       },
     ],
   },
   // __ONTASK_START__
   onTask: async ({ message }) => {
-    const prompt = message.parts
-      .map((p) => ("text" in p && typeof p.text === "string" ? p.text : ""))
-      .filter(Boolean)
-      .join("\n");
+    const prompt = readText(message);
     const r = await fetch(agentUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -38,7 +37,7 @@ const app = createA2AHandler({
     });
     if (!r.ok) throw new Error(`agent returned ${r.status}`);
     const data = (await r.json()) as { output?: string; response?: string };
-    return { parts: [{ text: data.output ?? data.response ?? "" }] };
+    return { parts: [textPart(data.output ?? data.response ?? "")] };
   },
   // __ONTASK_END__
   trustmodel: trustmodelConfig(),

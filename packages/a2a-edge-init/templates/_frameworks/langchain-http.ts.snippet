@@ -1,8 +1,5 @@
   onTask: async ({ message }) => {
-    const prompt = message.parts
-      .map((p) => ("text" in p && typeof p.text === "string" ? p.text : ""))
-      .filter(Boolean)
-      .join("\n");
+    const prompt = readText(message);
     // Pre-wired for a LangChain-style POST /api/chat with {message, tools}
     // body and a `\n\n`-delimited event stream. Adjust base path if your
     // langserve endpoint lives elsewhere.
@@ -24,5 +21,5 @@
       }
       return buf.trim();
     })();
-    return { parts: [{ text: transcript }] };
+    return { parts: [textPart(transcript)] };
   },

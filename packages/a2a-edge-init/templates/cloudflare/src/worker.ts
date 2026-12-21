@@ -4,7 +4,7 @@
 //
 // Requires `compatibility_flags = [ "nodejs_compat" ]` in wrangler.toml so
 // `node:crypto` and the signWebhookBody HMAC work under Workers.
-import { createA2AFetchHandler } from "@trustmodel/a2a-edge";
+import { createA2AFetchHandler, readText, textPart } from "@trustmodel/a2a-edge";
 
 interface Env {
   AGENT_BACKEND_URL: string;
@@ -15,7 +15,10 @@ interface Env {
 }
 
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+    // Alias env.AGENT_BACKEND_URL so framework snippets can reference `agentUrl`
+    // the same way they do under Node (where it comes from process.env).
+    const agentUrl = env.AGENT_BACKEND_URL;
     const handler = createA2AFetchHandler({
       agentCard: {
         name: "__AGENT_NAME__",
@@ -27,25 +30,24 @@ export default {
             name: "Default skill",
             description: "Forwards the caller's prompt to the backing agent.",
             tags: ["default"],
+            examples: [],
             inputModes: ["text/plain"],
             outputModes: ["text/plain", "application/json"],
+            securityRequirements: [],
           },
         ],
       },
       // __ONTASK_START__
       onTask: async ({ message }) => {
-        const prompt = message.parts
-          .map((p) => ("text" in p && typeof p.text === "string" ? p.text : ""))
-          .filter(Boolean)
-          .join("\n");
-        const r = await fetch(env.AGENT_BACKEND_URL, {
+        const prompt = readText(message);
+        const r = await fetch(agentUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ prompt }),
         });
         if (!r.ok) throw new Error(`agent returned ${r.status}`);
         const data = (await r.json()) as { output?: string; response?: string };
-        return { parts: [{ text: data.output ?? data.response ?? "" }] };
+        return { parts: [textPart(data.output ?? data.response ?? "")] };
       },
       // __ONTASK_END__
       trustmodel: {

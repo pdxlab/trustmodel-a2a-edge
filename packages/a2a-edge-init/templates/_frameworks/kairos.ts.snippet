@@ -1,10 +1,7 @@
   // TODO(Kairos): Kairos Domain Harness exposes an HTTP endpoint per domain;
   // see TrustModel docs for the request shape for your specific harness.
   onTask: async ({ message }) => {
-    const prompt = message.parts
-      .map((p) => ("text" in p && typeof p.text === "string" ? p.text : ""))
-      .filter(Boolean)
-      .join("\n");
+    const prompt = readText(message);
     const r = await fetch(`${agentUrl}/invoke`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -12,5 +9,5 @@
     });
     if (!r.ok) throw new Error(`kairos harness returned ${r.status}`);
     const data = (await r.json()) as { output?: string };
-    return { parts: [{ text: data.output ?? "" }] };
+    return { parts: [textPart(data.output ?? "")] };
   },
