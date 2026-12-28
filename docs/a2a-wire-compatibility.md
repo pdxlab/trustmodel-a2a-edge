@@ -1,0 +1,28 @@
+# Pinned synchronous wire profile
+
+TRUS-2814 / TRUS-2838 / TRUS-2968. SDK: exactly `@a2a-js/sdk@1.3.0`.
+Specification: <https://a2a-protocol.org/v1.0.0/specification/>.
+
+Send `A2A-Version: 1.0` and JSON-RPC `SendMessage` to `/a2a`. Responses contain
+`result.message`, canonical named roles and flattened JSON Parts. Handlers receive
+SDK Message/Part models; use `readText`, `textPart` and `dataPart` rather than
+serializing generated models yourself. Both Express and Fetch use the same codec.
+
+Missing/empty version headers mean **0.3**, not 1.0. Legacy clients must use
+`message/send`, `kind: message`, role `user`, and text/data Parts with their `kind`
+discriminator. Legacy responses are bare Messages with role `agent`. Unknown
+versions fail with VersionNotSupportedError. No automatic downgrade is performed.
+Discovery returns the corresponding card shape and `Vary: A2A-Version`.
+
+This is a synchronous, standalone Message adapter. Its internal telemetry `taskId`
+is not exposed as a resumable protocol Task. Referencing an unknown protocol task
+fails before handler execution. Persistent task lifecycle/polling belongs to
+TRUS-2969. Streaming/push are not advertised. Legacy file Parts are not supported.
+This is not a claim that the complete TRUS-2838 task/security/extension matrix passes.
+
+`npm run typecheck`, `npm test` and `npm run build` validate the workspace.
+`wire.test.ts` runs canonical serialization, version rejection, malformed JSON,
+legacy shapes, phantom task rejection, Agent Card and **official SDK client** checks
+against both Express and Fetch. Test data is synthetic; no cloud scoring is invoked.
+The independent SDK serialization/client acts as the positive oracle, rather than
+testing only whether our own client agrees with our own server.

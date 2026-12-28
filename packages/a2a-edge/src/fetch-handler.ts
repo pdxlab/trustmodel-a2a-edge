@@ -9,8 +9,9 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import type { Message, Part } from "@a2a-js/sdk";
-import { AGENT_CARD_PATH, Role } from "@a2a-js/sdk";
+import { AGENT_CARD_PATH } from "@a2a-js/sdk";
 
+import { decodeRequest, encodeReply, encodeCard, versionOf, versionError } from "./wire.js";
 import { finalizeAgentCard } from "./agent-card.js";
 import type { A2AEdgeConfig, A2AWebhookEvent, TaskContext, TaskReply } from "./types.js";
 import { newEventId, nowIsoTimestamp, pushWebhookEvent } from "./webhook.js";
@@ -31,7 +32,8 @@ export function createA2AFetchHandler(
     ) {
       const endpoint = resolveEndpoint(url, "/a2a", config.trustmodel?.publicUrl);
       const card = finalizeAgentCard(config.agentCard, endpoint);
-      return json(card);
+      try { return json(encodeCard(card, versionOf(request.headers.get("A2A-Version"))), { headers: { Vary: "A2A-Version" } }); }
+      catch { return json(versionError(null), { status: 400 }); }
     }
     if (request.method === "GET" && url.pathname === "/healthz") {
       return json({ status: "ok", agent: config.agentCard.name });
@@ -51,35 +53,20 @@ async function handleTask(request: Request, config: A2AEdgeConfig): Promise<Resp
     return json(jsonRpcError(null, -32700, "Invalid JSON"));
   }
   const rpcId = extractRpcId(body);
-  const method = typeof (body as { method?: unknown })?.method === "string"
-    ? (body as { method: string }).method
-    : null;
-  if (!method || (method !== "message/send" && method !== "SendMessage")) {
-    return json(jsonRpcError(rpcId, -32601, `Method not supported: ${method ?? "<none>"}`));
-  }
-  const message = ((body as { params?: { message?: Message } }).params?.message ?? null) as
-    | Message
-    | null;
-  if (!message) {
-    return json(jsonRpcError(rpcId, -32602, "params.message is required"));
-  }
-  const taskId = (message as { taskId?: string }).taskId || randomUUID();
-  const contextId = (message as { contextId?: string }).contextId || randomUUID();
+  let version;
+  let message: Message;
+  try { version = versionOf(request.headers.get("A2A-Version")); }
+  catch { return json(versionError(rpcId)); }
+  try { message = decodeRequest(body, version); }
+  catch (error) { return json(error); }
+  const taskId = randomUUID(); // Internal telemetry identifier, not a protocol Task.
+  const contextId = message.contextId || randomUUID();
   const ctx: TaskContext = { message, taskId, contextId };
   const startedAt = Date.now();
   try {
     const reply = await config.onTask(ctx);
-    const replyMessage: Message = {
-      messageId: randomUUID(),
-      role: Role.ROLE_AGENT,
-      parts: reply.parts,
-      taskId,
-      contextId,
-      metadata: reply.metadata,
-      extensions: [],
-      referenceTaskIds: [],
-    };
-    const response = json({ jsonrpc: "2.0", id: rpcId, result: replyMessage });
+    const response = json({ jsonrpc: "2.0", id: rpcId,
+      result: encodeReply(reply, contextId, randomUUID(), version) });
     // Fire-and-forget. Under Workers, if the enclosing runtime provides
     // ExecutionContext, callers can waitUntil() this promise; here we just
     // let it hang off the event loop.
@@ -92,7 +79,7 @@ async function handleTask(request: Request, config: A2AEdgeConfig): Promise<Resp
     if (config.trustmodel) {
       void pushFailedEvent(ctx, message, startedAt, config, request);
     }
-    return json(jsonRpcError(rpcId, -32603, `Agent execution failed: ${message}`));
+    return json(jsonRpcError(rpcId, -32603, "Agent execution failed"));
   }
 }
 
@@ -174,8 +161,8 @@ function hashParts(parts: readonly Part[]): string | undefined {
   const SEP = "";
   parts.forEach((part, i) => {
     if (i > 0) h.update(SEP);
-    if ("text" in part && typeof part.text === "string") {
-      h.update(part.text, "utf8");
+    if (part.content?.$case === "text") {
+      h.update(part.content.value, "utf8");
     } else {
       h.update(JSON.stringify(part), "utf8");
     }

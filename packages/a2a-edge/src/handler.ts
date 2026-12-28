@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import express, { type Express, type Request, type Response } from "express";
 import type { Message, Part } from "@a2a-js/sdk";
-import { AGENT_CARD_PATH, Role } from "@a2a-js/sdk";
+import { AGENT_CARD_PATH } from "@a2a-js/sdk";
 
+import { decodeRequest, encodeReply, encodeCard, versionOf, versionError } from "./wire.js";
 import { finalizeAgentCard } from "./agent-card.js";
 import type { A2AEdgeConfig, A2AWebhookEvent, TaskContext, TaskReply } from "./types.js";
 import { newEventId, nowIsoTimestamp, pushWebhookEvent } from "./webhook.js";
@@ -35,7 +36,8 @@ export function createA2AHandler(config: A2AEdgeConfig): Express {
   const serveCard = (req: Request, res: Response) => {
     const endpoint = resolveEndpoint(req, taskEndpointPath, config.trustmodel?.publicUrl);
     const card = finalizeAgentCard(config.agentCard, endpoint);
-    res.json(card);
+    try { res.set("Vary", "A2A-Version").json(encodeCard(card, versionOf(req.get("A2A-Version")))); }
+    catch { res.status(400).json(versionError(null)); }
   };
   // `AGENT_CARD_PATH` from the SDK is ".well-known/agent-card.json" (no
   // leading slash). Express needs the leading slash to register an absolute
@@ -52,6 +54,11 @@ export function createA2AHandler(config: A2AEdgeConfig): Express {
     await handleJsonRpcRequest(req, res, config);
   });
 
+  app.use((error: unknown, _req: Request, res: Response, _next: import("express").NextFunction) => {
+    const status = (error as { status?: number }).status;
+    res.status(status === 413 ? 413 : 200).json(jsonRpcError(null,
+      status === 413 ? -32600 : -32700, status === 413 ? "Request too large" : "Invalid JSON"));
+  });
   return app;
 }
 
@@ -61,47 +68,29 @@ async function handleJsonRpcRequest(
   config: A2AEdgeConfig,
 ): Promise<void> {
   const rpcId = extractRpcId(req.body);
-  const method = typeof req.body?.method === "string" ? req.body.method : null;
-
-  if (!method || (method !== "message/send" && method !== "SendMessage")) {
-    res.json(jsonRpcError(rpcId, -32601, `Method not supported: ${method ?? "<none>"}`));
-    return;
-  }
-
-  const message = (req.body?.params?.message ?? null) as Message | null;
-  if (!message) {
-    res.json(jsonRpcError(rpcId, -32602, "params.message is required"));
-    return;
-  }
-
-  // `||` not `??`: aurora's client sends taskId="" when it has no prior
-  // task to continue, so we must treat "" as "missing" and mint one.
-  const taskId = (message as { taskId?: string }).taskId || randomUUID();
-  const contextId = (message as { contextId?: string }).contextId || randomUUID();
+  let version;
+  let message: Message;
+  try {
+    version = versionOf(req.get("A2A-Version"));
+  } catch { res.json(versionError(rpcId)); return; }
+  try { message = decodeRequest(req.body, version); }
+  catch (error) { res.json(error); return; }
+  const taskId = randomUUID(); // Internal telemetry identifier, not a protocol Task.
+  const contextId = message.contextId || randomUUID();
   const ctx: TaskContext = { message, taskId, contextId };
 
   const startedAt = Date.now();
   try {
     const reply = await config.onTask(ctx);
-    const replyMessage: Message = {
-      messageId: randomUUID(),
-      role: Role.ROLE_AGENT,
-      parts: reply.parts,
-      taskId,
-      contextId,
-      metadata: reply.metadata,
-      extensions: [],
-      referenceTaskIds: [],
-    };
-
-    res.json({ jsonrpc: "2.0", id: rpcId, result: replyMessage });
+    res.json({ jsonrpc: "2.0", id: rpcId,
+      result: encodeReply(reply, contextId, randomUUID(), version) });
 
     if (config.trustmodel) {
       void pushCompletedEvent(ctx, reply, startedAt, config, req);
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    res.json(jsonRpcError(rpcId, -32603, `Agent execution failed: ${message}`));
+    res.json(jsonRpcError(rpcId, -32603, "Agent execution failed"));
     if (config.trustmodel) {
       void pushFailedEvent(ctx, message, startedAt, config, req);
     }
@@ -187,8 +176,8 @@ function hashParts(parts: readonly Part[]): string | undefined {
   const SEP = "";
   parts.forEach((part, i) => {
     if (i > 0) h.update(SEP);
-    if ("text" in part && typeof part.text === "string") {
-      h.update(part.text, "utf8");
+    if (part.content?.$case === "text") {
+      h.update(part.content.value, "utf8");
     } else {
       h.update(JSON.stringify(part), "utf8");
     }

@@ -37,15 +37,15 @@ export function dataPart(
  * parts list, joined with newlines. Returns "" for messages with no text
  * parts.
  *
- * Wraps the two legal wire shapes: the current A2A v1.0 proto-style
+ * Accepts SDK in-memory parts as well as canonical wire JSON:
  * `{ content: { $case: "text", value } }` and the older/short shape
- * `{ text }` that some clients still emit. Users should NOT care about
+ * `{ text }`. Only the latter is the JSON wire shape. Users should NOT care about
  * which one the caller sent.
  */
 export function readText(
   source: { parts: readonly Part[] } | readonly Part[],
 ): string {
-  const parts = Array.isArray(source) ? source : source.parts;
+  const parts = "parts" in source ? source.parts : source;
   const chunks: string[] = [];
   for (const part of parts) {
     const p = part as unknown as {
