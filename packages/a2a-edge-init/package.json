@@ -1,6 +1,6 @@
 {
   "name": "@trustmodel/a2a-edge-init",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "CLI scaffolder that generates an A2A edge function wrapping a client's agent fleet. Run `npx @trustmodel/a2a-edge-init` to pick a deploy target (local / Vercel / Cloudflare / Lambda / GCP) and agent framework, then connect in the TrustModel console.",
   "type": "module",
   "bin": {
@@ -22,7 +22,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@trustmodel/a2a-edge": "*",
+    "@trustmodel/a2a-edge": "^0.2.0",
     "prompts": "^2.4.2"
   },
   "devDependencies": {

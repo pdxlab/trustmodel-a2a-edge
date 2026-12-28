@@ -7,7 +7,7 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
-    "@trustmodel/a2a-edge": "^0.1.0"
+    "@trustmodel/a2a-edge": "^0.2.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20240924.0",

@@ -1,0 +1,120 @@
+import { describe, expect, it, vi } from "vitest";
+import { AgentCard } from "@a2a-js/sdk";
+import { createA2AFetchHandler } from "./fetch-handler.js";
+import { createA2AHandler } from "./handler.js";
+import { textPart } from "./parts.js";
+import { runtimeAgentCard } from "./runtime-security.js";
+import type { A2AEdgeConfig } from "./types.js";
+
+vi.mock("./webhook.js", async importOriginal => ({
+  ...await importOriginal<object>(), pushWebhookEvent: vi.fn(async () => {}),
+}));
+
+const card = { name: "synthetic", description: "Auth fixture", version: "test" };
+const envelope = () => ({ jsonrpc: "2.0", id: "synthetic", method: "SendMessage", params: {
+  message: { messageId: "synthetic", role: "ROLE_USER", parts: [{ text: "synthetic" }] },
+} });
+
+describe.each(["Fetch", "Express"])("%s inbound controls (TRUS-2814)", transport => {
+  async function withHandler(config: A2AEdgeConfig, test: (send: (body: unknown, headers?: Record<string,string>, path?: string) => Promise<Response>) => Promise<void>) {
+    if (transport === "Fetch") {
+      const handle = createA2AFetchHandler(config);
+      await test((body, headers = {}, path = "/a2a/v1") => handle(new Request(`https://synthetic.example${path}`, {
+        method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
+      })));
+    } else {
+      const server = createA2AHandler(config).listen(0, "127.0.0.1");
+      await new Promise<void>(resolve => server.once("listening", resolve));
+      try {
+        const base = `http://127.0.0.1:${(server.address() as {port: number}).port}`;
+        await test((body, headers = {}, path = "/a2a/v1") => fetch(`${base}${path}`, {
+          method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
+        }));
+      } finally { await new Promise<void>((resolve, reject) => server.close(e => e ? reject(e) : resolve())); }
+    }
+  }
+
+  it("enforces the configured inbound key on both original and native paths", async () => {
+    const onTask = vi.fn(async () => ({parts:[textPart("synthetic reply")]}));
+    await withHandler({agentCard:card,onTask,trustmodel:{apiKey:"synthetic-inbound-key",webhookUrl:"https://synthetic.invalid/events",webhookSecret:"synthetic",connectionId:"synthetic"}}, async send => {
+      for (const path of ["/a2a", "/a2a/v1"]) {
+        for (const authorization of [undefined, "Bearer wrong-key", "Basic synthetic"]) {
+          const before = onTask.mock.calls.length;
+          const response = await send(envelope(), {"A2A-Version":"1.0", ...(authorization ? {Authorization:authorization}: {})}, path);
+          expect(response.status).toBe(401);
+          expect(response.headers.get("WWW-Authenticate")).toBe("Bearer");
+          expect(onTask.mock.calls.length).toBe(before);
+        }
+        const response = await send(envelope(), {"A2A-Version":"1.0",Authorization:"Bearer synthetic-inbound-key"}, path);
+        expect(response.status).toBe(200);
+        expect((await response.json()).result.message.role).toBe("ROLE_AGENT");
+      }
+      expect(onTask).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("rejects task references on strict, explicit legacy and both headerless shims", async () => {
+    const onTask = vi.fn(async () => ({parts:[]}));
+    await withHandler({agentCard:card,onTask}, async send => {
+      for (const scenario of [
+        {version:"1.0",path:"/a2a/v1",method:"SendMessage",role:"ROLE_USER"},
+        {version:undefined,path:"/a2a",method:"SendMessage",role:"ROLE_USER"},
+        {version:undefined,path:"/a2a",method:"message/send",role:1},
+        {version:"0.3",path:"/a2a",method:"message/send",role:"user"},
+      ]) {
+        const body = envelope();
+        Object.assign(body, {method:scenario.method});
+        Object.assign(body.params.message,{role:scenario.role,taskId:"unknown",...(scenario.version==="0.3"?{kind:"message",parts:[{kind:"text",text:"synthetic"}]}:{})});
+        const response = await send(body, scenario.version ? {"A2A-Version":scenario.version}:{}, scenario.path);
+        expect((await response.json()).error.code).toBe(-32001);
+      }
+      expect(onTask).not.toHaveBeenCalled();
+    });
+  });
+
+  it("strict native requests reject pre-release numeric roles before execution", async () => {
+    const onTask = vi.fn(async () => ({parts:[]}));
+    await withHandler({agentCard:card,onTask}, async send => {
+      const body=envelope(); Object.assign(body.params.message,{role:1});
+      expect((await (await send(body,{"A2A-Version":"1.0"})).json()).error.code).toBe(-32602);
+      expect(onTask).not.toHaveBeenCalled();
+    });
+  });
+
+  it("emits safe failure diagnostics without TrustModel wiring and without raw error/context", async () => {
+    const log = vi.spyOn(console,"error").mockImplementation(() => {});
+    try {
+      const onTask=vi.fn(async () => {throw new TypeError("synthetic-error-secret");});
+      await withHandler({agentCard:card,onTask}, async send => {
+        const body=envelope(); Object.assign(body.params.message,{contextId:"synthetic-context-secret"});
+        const response=await (await send(body,{"A2A-Version":"1.0"})).json();
+        expect(response.error.message).toBe("Agent execution failed");
+        expect(log).toHaveBeenCalledWith("A2A task failed",expect.objectContaining({code:"AGENT_EXECUTION_FAILED",errorClass:"TypeError",contextIdHash:expect.stringMatching(/^[a-f0-9]{64}$/)}));
+        expect(JSON.stringify(log.mock.calls)).not.toContain("synthetic-error-secret");
+        expect(JSON.stringify(log.mock.calls)).not.toContain("synthetic-context-secret");
+      });
+    } finally {log.mockRestore();}
+  });
+
+  it("routes safe diagnostics to the configured callback", async () => {
+    const onTaskError=vi.fn();
+    await withHandler({agentCard:card,onTask:async()=>{throw new Error("synthetic-private-error");},onTaskError}, async send => {
+      await send(envelope(),{"A2A-Version":"1.0"});
+      expect(onTaskError).toHaveBeenCalledWith(expect.objectContaining({code:"AGENT_EXECUTION_FAILED",errorClass:"Error"}));
+      expect(JSON.stringify(onTaskError.mock.calls)).not.toContain("synthetic-private-error");
+    });
+  });
+
+  it("fails closed when card requirements have no enforceable inbound authentication", () => {
+    const source=AgentCard.fromJSON({...card,securitySchemes:{oauth:{oauth2SecurityScheme:{oauth2MetadataUrl:"https://synthetic.example/oauth"}}},securityRequirements:[{schemes:{oauth:{list:["synthetic-scope"]}}}]});
+    const config={agentCard:source,onTask:async()=>({parts:[]})};
+    expect(()=>transport==="Fetch"?createA2AFetchHandler(config):createA2AHandler(config)).toThrow("Inbound security requires");
+  });
+});
+
+it("a configured key advertises enforced bearer authentication without disclosing the key", () => {
+  const config={agentCard:card,onTask:async()=>({parts:[]}),trustmodel:{apiKey:"synthetic-secret-key",webhookUrl:"https://synthetic.invalid",webhookSecret:"synthetic",connectionId:"synthetic"}};
+  const wire=AgentCard.toJSON(runtimeAgentCard(config,"https://synthetic.example/a2a/v1"));
+  expect(wire).toMatchObject({securityRequirements:[{schemes:{trustmodelBearer:{}}}],securitySchemes:{trustmodelBearer:{httpAuthSecurityScheme:{scheme:"bearer"}}}});
+  expect(JSON.stringify(wire)).not.toContain("synthetic-secret-key");
+});

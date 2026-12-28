@@ -46,3 +46,24 @@ never a passing review. This review branch is not merged or deployed.
 Local Azure Contributor access does not grant model inference or role-assignment
 rights. The central review uses existing approved access without adding an API
 key or broadening the local user's Azure permissions.
+
+## 0.2.0 migration (TRUS-2814)
+
+Runtime and scaffolder advance to 0.2.0; generated projects require ^0.2.0.
+Use the advertised native endpoint with A2A-Version: 1.0 and named ROLE_USER;
+numeric pre-release roles are accepted only by the original headerless shim.
+TaskContext.taskId is an internal per-execution telemetry UUID, not an echoed or
+resumable protocol Task ID. Use contextId for conversation correlation. Task
+references are rejected before execution on native, legacy and shim routes.
+
+A configured trustmodel.apiKey now enforces inbound Authorization: Bearer on
+both task paths. Cards advertise the enforced bearer requirement. Missing/wrong
+credentials return HTTP 401. Declared authentication that the runtime cannot
+enforce fails at handler construction; only configured scopeless HTTP bearer
+requirements are supported by the built-in authentication path.
+
+Agent execution errors return a generic safe client response. Server-side
+onTaskError receives only a stable diagnostic code, internal execution UUID,
+hashed context ID and allowlisted error class; the default emits those same
+fields to console.error. Neither path copies raw exception messages, stacks,
+inputs or outputs. Existing HMAC webhook authentication is unchanged.

@@ -30,7 +30,7 @@ export function decodeRequest(body: unknown, version: WireVersion): Message {
   const message = record(body.params) ? body.params.message : undefined;
   if (!record(message) || typeof message.messageId !== "string" || !message.messageId ||
       !Array.isArray(message.parts) || !message.parts.length ||
-      !(version === "1.0" ? message.role === "ROLE_USER" || message.role === 1 : message.role === "user") ||
+      !(version === "1.0" ? message.role === "ROLE_USER" : message.role === "user") ||
       (version === "0.3" && message.kind !== "message") ||
       message.parts.some(part => !validPart(part, version))) {
     throw rpcError(body.id, -32602, "Invalid message");
@@ -102,6 +102,6 @@ export function decodeCompatibility(body: unknown): Message {
   const value = body as {params?: {message?: Record<string, unknown>}};
   const message = value?.params?.message;
   return decodeRequest({ ...(body as object), method: "SendMessage", params: {message: {
-    ...message, taskId: undefined, role: "ROLE_USER",
+    ...message, role: "ROLE_USER",
   }} }, "1.0");
 }

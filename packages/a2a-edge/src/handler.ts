@@ -4,7 +4,7 @@ import type { Message, Part } from "@a2a-js/sdk";
 import { AGENT_CARD_PATH } from "@a2a-js/sdk";
 
 import { decodeRequest, encodeReply, encodeCard, versionOf, versionError, compatibilityRequest, decodeCompatibility } from "./wire.js";
-import { finalizeAgentCard } from "./agent-card.js";
+import { authorized, validateSecurity, runtimeAgentCard, reportTaskFailure } from "./runtime-security.js";
 import type { A2AEdgeConfig, A2AWebhookEvent, TaskContext, TaskReply } from "./types.js";
 import { newEventId, nowIsoTimestamp, pushWebhookEvent } from "./webhook.js";
 
@@ -28,6 +28,7 @@ import { newEventId, nowIsoTimestamp, pushWebhookEvent } from "./webhook.js";
  *   GET  /healthz                      → liveness probe
  */
 export function createA2AHandler(config: A2AEdgeConfig): Express {
+  validateSecurity(config);
   const app = express();
   app.use(express.json({ limit: "1mb" }));
 
@@ -35,7 +36,7 @@ export function createA2AHandler(config: A2AEdgeConfig): Express {
 
   const serveCard = (req: Request, res: Response) => {
     const endpoint = resolveEndpoint(req, req.get("A2A-Version") === "1.0" ? "/a2a/v1" : taskEndpointPath, config.trustmodel?.publicUrl);
-    const card = finalizeAgentCard(config.agentCard, endpoint);
+    const card = runtimeAgentCard(config, endpoint);
     try { res.set("Vary", "A2A-Version").json(encodeCard(card, versionOf(req.get("A2A-Version")))); }
     catch { res.status(400).json(versionError(null)); }
   };
@@ -67,6 +68,10 @@ async function handleJsonRpcRequest(
   res: Response,
   config: A2AEdgeConfig,
 ): Promise<void> {
+  if (!authorized(req.get("Authorization"), config)) {
+    res.set("WWW-Authenticate", "Bearer").status(401).json({ error: "unauthorized" });
+    return;
+  }
   const rpcId = extractRpcId(req.body);
   const compatibility = compatibilityRequest(req.body, req.get("A2A-Version"), req.path);
   let version;
@@ -92,6 +97,7 @@ async function handleJsonRpcRequest(
       void pushCompletedEvent(ctx, reply, startedAt, config, req);
     }
   } catch (err) {
+    reportTaskFailure(err, ctx, config);
     const message = "Agent execution failed";
     res.json(jsonRpcError(rpcId, -32603, "Agent execution failed"));
     if (config.trustmodel) {

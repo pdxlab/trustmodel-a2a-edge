@@ -12,7 +12,7 @@ import type { Message, Part } from "@a2a-js/sdk";
 import { AGENT_CARD_PATH } from "@a2a-js/sdk";
 
 import { decodeRequest, encodeReply, encodeCard, versionOf, versionError, compatibilityRequest, decodeCompatibility } from "./wire.js";
-import { finalizeAgentCard } from "./agent-card.js";
+import { authorized, validateSecurity, runtimeAgentCard, reportTaskFailure } from "./runtime-security.js";
 import type { A2AEdgeConfig, A2AWebhookEvent, TaskContext, TaskReply } from "./types.js";
 import { newEventId, nowIsoTimestamp, pushWebhookEvent } from "./webhook.js";
 
@@ -24,6 +24,7 @@ import { newEventId, nowIsoTimestamp, pushWebhookEvent } from "./webhook.js";
 export function createA2AFetchHandler(
   config: A2AEdgeConfig,
 ): (request: Request) => Promise<Response> {
+  validateSecurity(config);
   return async function handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (
@@ -31,7 +32,7 @@ export function createA2AFetchHandler(
       (url.pathname === `/${AGENT_CARD_PATH}` || url.pathname === "/.well-known/agent.json")
     ) {
       const endpoint = resolveEndpoint(url, request.headers.get("A2A-Version") === "1.0" ? "/a2a/v1" : "/a2a", config.trustmodel?.publicUrl);
-      const card = finalizeAgentCard(config.agentCard, endpoint);
+      const card = runtimeAgentCard(config, endpoint);
       try { return json(encodeCard(card, versionOf(request.headers.get("A2A-Version"))), { headers: { Vary: "A2A-Version" } }); }
       catch { return json(versionError(null), { status: 400 }); }
     }
@@ -46,6 +47,9 @@ export function createA2AFetchHandler(
 }
 
 async function handleTask(request: Request, config: A2AEdgeConfig): Promise<Response> {
+  if (!authorized(request.headers.get("Authorization"), config)) {
+    return json({ error: "unauthorized" }, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+  }
   let body: unknown;
   try {
     body = await request.json();
@@ -78,6 +82,7 @@ async function handleTask(request: Request, config: A2AEdgeConfig): Promise<Resp
     }
     return response;
   } catch (err) {
+    reportTaskFailure(err, ctx, config);
     const message = "Agent execution failed";
     if (config.trustmodel) {
       void pushFailedEvent(ctx, message, startedAt, config, request);

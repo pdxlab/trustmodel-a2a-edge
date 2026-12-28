@@ -15,5 +15,6 @@ export type {
   OnTaskHandler,
   TaskContext,
   TaskReply,
+  TaskFailureDiagnostic,
   TrustModelConfig,
 } from "./types.js";
