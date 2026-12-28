@@ -34,16 +34,15 @@ testing only whether our own client agrees with our own server.
 
 ## Review and CI (TRUS-2814 / TRUS-2838)
 
-Edge CI runs typecheck, tests and build on Node 24 with the lockfile. Argus runs a
-full review for same-repository PRs using the existing organization-approved OIDC
-review identity. It executes the pinned central engine, with a pinned generic
-upstream policy (no upstream example memory), against PR data. It does not execute
-PR code with Azure access. The review check rejects incomplete, stale-head and
-request-changes results; it cannot approve or merge. Fork PRs receive ordinary
-build/test CI, without the privileged review job.
+Edge CI runs typecheck, tests and build on Node 24 with the lockfile. The private
+central Argus engine cannot be consumed directly as an action by this public
+repository. Full review therefore runs on an isolated review branch in the
+private central engine repository, using the existing organization-approved
+OIDC identity and a pinned engine plus generic upstream policy. No Edge
+application code executes with Azure access. The report and exact reviewed SHA
+are inspected before publishing a result on this PR; an incomplete report is
+never a passing review. This review branch is not merged or deployed.
 
 Local Azure Contributor access does not grant model inference or role-assignment
-rights. Use the GitHub workflow; it requires only the existing Argus client,
-tenant and QA subscription identifiers as repository variables, not an API key.
-After this workflow reaches main, `workflow_dispatch` also supports on-demand
-full reviews by PR number. Before that, the PR event bootstraps its first run.
+rights. The central review uses existing approved access without adding an API
+key or broadening the local user's Azure permissions.
