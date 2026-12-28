@@ -92,7 +92,7 @@ async function handleJsonRpcRequest(
       void pushCompletedEvent(ctx, reply, startedAt, config, req);
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = "Agent execution failed";
     res.json(jsonRpcError(rpcId, -32603, "Agent execution failed"));
     if (config.trustmodel) {
       void pushFailedEvent(ctx, message, startedAt, config, req);

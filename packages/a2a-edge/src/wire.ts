@@ -20,7 +20,7 @@ const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 export function decodeRequest(body: unknown, version: WireVersion): Message {
-  if (!record(body) || body.jsonrpc !== "2.0" ||
+  if (!record(body) || body.jsonrpc !== "2.0" || typeof body.method !== "string" || !body.method ||
       !(typeof body.id === "string" || (typeof body.id === "number" && Number.isFinite(body.id)))) {
     throw rpcError(record(body) ? body.id : null, -32600, "Invalid Request");
   }
@@ -41,8 +41,12 @@ export function decodeRequest(body: unknown, version: WireVersion): Message {
   if (message.contextId !== undefined && (typeof message.contextId !== "string" || !message.contextId)) {
     throw rpcError(body.id, -32602, "Invalid contextId");
   }
-  return Message.fromJSON({ ...message, role: "ROLE_USER",
-    parts: message.parts.map(part => fromWirePart(part as Record<string, unknown>, version)) });
+  try {
+    return Message.fromJSON({ ...message, role: "ROLE_USER",
+      parts: message.parts.map(part => fromWirePart(part as Record<string, unknown>, version)) });
+  } catch {
+    throw rpcError(body.id, -32602, "Invalid message encoding");
+  }
 }
 
 function validPart(part: unknown, version: WireVersion): boolean {

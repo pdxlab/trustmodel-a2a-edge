@@ -78,7 +78,7 @@ async function handleTask(request: Request, config: A2AEdgeConfig): Promise<Resp
     }
     return response;
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = "Agent execution failed";
     if (config.trustmodel) {
       void pushFailedEvent(ctx, message, startedAt, config, request);
     }

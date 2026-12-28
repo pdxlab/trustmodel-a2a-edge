@@ -66,6 +66,7 @@ describe.each(["Fetch", "Express"])("%s pinned A2A wire contract (TRUS-2838)", t
   it("C09 handles malformed JSON and invalid envelopes", async () => {
     expect((await request("{")).error.code).toBe(-32700);
     expect((await request({ ...envelope(), jsonrpc: "1.0" })).error.code).toBe(-32600);
+    expect((await request({ ...envelope(), method: null })).error.code).toBe(-32600);
     expect((await request({ ...envelope(), params: {} })).error.code).toBe(-32602);
   });
   it("C07 rejects phantom task references", async () => {
