@@ -31,3 +31,19 @@ legacy shapes, phantom task rejection, Agent Card and **official SDK client** ch
 against both Express and Fetch. Test data is synthetic; no cloud scoring is invoked.
 The independent SDK serialization/client acts as the positive oracle, rather than
 testing only whether our own client agrees with our own server.
+
+## Review and CI (TRUS-2814 / TRUS-2838)
+
+Edge CI runs typecheck, tests and build on Node 24 with the lockfile. Argus runs a
+full review for same-repository PRs using the existing organization-approved OIDC
+review identity. It executes the pinned central engine, with a pinned generic
+upstream policy (no upstream example memory), against PR data. It does not execute
+PR code with Azure access. The review check rejects incomplete, stale-head and
+request-changes results; it cannot approve or merge. Fork PRs receive ordinary
+build/test CI, without the privileged review job.
+
+Local Azure Contributor access does not grant model inference or role-assignment
+rights. Use the GitHub workflow; it requires only the existing Argus client,
+tenant and QA subscription identifiers as repository variables, not an API key.
+After this workflow reaches main, `workflow_dispatch` also supports on-demand
+full reviews by PR number. Before that, the PR event bootstraps its first run.
