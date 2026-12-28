@@ -37,7 +37,14 @@ export function decodeRequest(body: unknown, version: WireVersion): Message {
   }
   // This adapter answers synchronously without creating persistent Tasks. Never
   // invent a resumable task or execute a request claiming an unknown task ID.
-  if (message.taskId) throw { ...rpcError(body.id, -32001, "Task not found") };
+  if (message.referenceTaskIds !== undefined && (
+      !Array.isArray(message.referenceTaskIds) ||
+      message.referenceTaskIds.some(id => typeof id !== "string" || !id))) {
+    throw rpcError(body.id, -32602, "Invalid task references");
+  }
+  if (message.taskId || (Array.isArray(message.referenceTaskIds) && message.referenceTaskIds.length)) {
+    throw rpcError(body.id, -32001, "Task not found");
+  }
   if (message.contextId !== undefined && (typeof message.contextId !== "string" || !message.contextId)) {
     throw rpcError(body.id, -32602, "Invalid contextId");
   }

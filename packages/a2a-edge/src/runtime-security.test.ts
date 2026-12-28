@@ -62,11 +62,13 @@ describe.each(["Fetch", "Express"])("%s inbound controls (TRUS-2814)", transport
         {version:undefined,path:"/a2a",method:"message/send",role:1},
         {version:"0.3",path:"/a2a",method:"message/send",role:"user"},
       ]) {
-        const body = envelope();
-        Object.assign(body, {method:scenario.method});
-        Object.assign(body.params.message,{role:scenario.role,taskId:"unknown",...(scenario.version==="0.3"?{kind:"message",parts:[{kind:"text",text:"synthetic"}]}:{})});
-        const response = await send(body, scenario.version ? {"A2A-Version":scenario.version}:{}, scenario.path);
-        expect((await response.json()).error.code).toBe(-32001);
+        for (const reference of [{taskId:"unknown"}, {referenceTaskIds:["unknown"]}]) {
+          const body = envelope();
+          Object.assign(body, {method:scenario.method});
+          Object.assign(body.params.message,{role:scenario.role,...reference,...(scenario.version==="0.3"?{kind:"message",parts:[{kind:"text",text:"synthetic"}]}:{})});
+          const response = await send(body, scenario.version ? {"A2A-Version":scenario.version}:{}, scenario.path);
+          expect((await response.json()).error.code).toBe(-32001);
+        }
       }
       expect(onTask).not.toHaveBeenCalled();
     });
