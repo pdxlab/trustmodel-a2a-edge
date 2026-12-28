@@ -6,7 +6,7 @@ import { createA2AFetchHandler } from "./fetch-handler.js";
 import { createA2AHandler } from "./handler.js";
 import { textPart } from "./parts.js";
 import { runtimeAgentCard } from "./runtime-security.js";
-import type { A2AEdgeConfig } from "./types.js";
+import type { A2AEdgeConfig, TaskReply } from "./types.js";
 
 vi.mock("./webhook.js", async importOriginal => ({
   ...await importOriginal<object>(), pushWebhookEvent: vi.fn(async () => {}),
@@ -115,9 +115,9 @@ describe.each(["Fetch", "Express"])("%s inbound controls (TRUS-2814)", transport
     });
   });
 
-  it("uses the documented part separator for webhook hash interoperability", async () => {
+  it.each(["sdk", "plain"])("uses the documented separator for %s reply webhook interoperability", async shape => {
     vi.mocked(pushWebhookEvent).mockClear();
-    await withHandler({agentCard:card,onTask:async()=>({parts:[textPart("synthetic-one"),textPart("synthetic-two")]}),trustmodel:{webhookUrl:"https://synthetic.invalid",webhookSecret:"synthetic",connectionId:"synthetic"}},async send=>{
+    await withHandler({agentCard:card,onTask:async()=>({parts:(shape === "sdk" ? [textPart("synthetic-one"),textPart("synthetic-two")] : [{text:"synthetic-one"},{text:"synthetic-two"}]) as TaskReply["parts"]}),trustmodel:{webhookUrl:"https://synthetic.invalid",webhookSecret:"synthetic",connectionId:"synthetic"}},async send=>{
       const body=envelope(); body.params.message.parts=[{text:"synthetic-one"},{text:"synthetic-two"}];
       await send(body,{"A2A-Version":"1.0"});
       const event=vi.mocked(pushWebhookEvent).mock.calls[0]![0];

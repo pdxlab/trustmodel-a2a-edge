@@ -21,7 +21,7 @@ const record = (value: unknown): value is Record<string, unknown> =>
 
 export function decodeRequest(body: unknown, version: WireVersion): Message {
   if (!record(body) || body.jsonrpc !== "2.0" || typeof body.method !== "string" || !body.method ||
-      !(typeof body.id === "string" || (typeof body.id === "number" && Number.isFinite(body.id)))) {
+      !(body.id === null || typeof body.id === "string" || (typeof body.id === "number" && Number.isFinite(body.id)))) {
     throw rpcError(record(body) ? body.id : null, -32600, "Invalid Request");
   }
   if (body.method !== (version === "1.0" ? "SendMessage" : "message/send")) {
@@ -106,9 +106,9 @@ export function compatibilityRequest(body: unknown, header: string | null | unde
   return body.method === "SendMessage" || (body.method === "message/send" && message.role === 1);
 }
 export function decodeCompatibility(body: unknown): Message {
-  const value = body as {params?: {message?: Record<string, unknown>}};
+  const value = body as {id?: unknown; params?: {message?: Record<string, unknown>}};
   const message = value?.params?.message;
-  return decodeRequest({ ...(body as object), method: "SendMessage", params: {message: {
+  return decodeRequest({ ...(body as object), id: value.id ?? null, method: "SendMessage", params: {message: {
     ...message, role: "ROLE_USER",
   }} }, "1.0");
 }

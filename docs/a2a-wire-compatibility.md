@@ -92,3 +92,7 @@ returns taskId. It does not create or resume Tasks. Use contextId for conversati
 correlation. Execution failures expose only error.data.executionId: a fresh public
 support reference also present in safe diagnostics, separate from the private
 telemetry taskId. No raw error details or internal task IDs are returned.
+
+RPC migration: explicit null IDs remain supported. The private headerless shim
+preserves missing IDs as null responses. Native requests require an ID; omitted-ID
+notifications are unsupported and rejected without executing the agent.

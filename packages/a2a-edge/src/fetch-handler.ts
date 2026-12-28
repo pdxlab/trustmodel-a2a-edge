@@ -172,6 +172,8 @@ function hashParts(parts: readonly Part[]): string | undefined {
     if (i > 0) h.update(SEP);
     if (part.content?.$case === "text") {
       h.update(part.content.value, "utf8");
+    } else if ("text" in part && typeof part.text === "string") {
+      h.update(part.text, "utf8");
     } else {
       h.update(JSON.stringify(part), "utf8");
     }

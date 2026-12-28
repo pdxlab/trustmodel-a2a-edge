@@ -64,6 +64,14 @@ describe.each(["Fetch", "Express"])("%s pinned A2A wire contract (TRUS-2838)", t
     expect(reply.result.parts[0].text).toBe("synthetic reply");
     expect(reply.result.message).toBeUndefined();
   });
+  it("retains null IDs and headerless shim missing IDs without accepting native notifications", async () => {
+    const body = envelope() as {id?: string | null} & Omit<ReturnType<typeof envelope>, "id">;
+    body.id = null;
+    expect((await request(body)).id).toBeNull();
+    delete body.id;
+    expect((await request(body, null, "/a2a")).id).toBeNull();
+    expect((await request(body)).error.code).toBe(-32600);
+  });
   it("C09 handles malformed JSON and invalid envelopes", async () => {
     expect((await request("{")).error.code).toBe(-32700);
     expect((await request({ ...envelope(), jsonrpc: "1.0" })).error.code).toBe(-32600);
