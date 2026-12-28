@@ -3,7 +3,7 @@ import express, { type Express, type Request, type Response } from "express";
 import type { Message, Part } from "@a2a-js/sdk";
 import { AGENT_CARD_PATH } from "@a2a-js/sdk";
 
-import { decodeRequest, encodeReply, encodeCard, versionOf, versionError } from "./wire.js";
+import { decodeRequest, encodeReply, encodeCard, versionOf, versionError, compatibilityRequest, decodeCompatibility } from "./wire.js";
 import { finalizeAgentCard } from "./agent-card.js";
 import type { A2AEdgeConfig, A2AWebhookEvent, TaskContext, TaskReply } from "./types.js";
 import { newEventId, nowIsoTimestamp, pushWebhookEvent } from "./webhook.js";
@@ -34,7 +34,7 @@ export function createA2AHandler(config: A2AEdgeConfig): Express {
   const taskEndpointPath = "/a2a";
 
   const serveCard = (req: Request, res: Response) => {
-    const endpoint = resolveEndpoint(req, taskEndpointPath, config.trustmodel?.publicUrl);
+    const endpoint = resolveEndpoint(req, req.get("A2A-Version") === "1.0" ? "/a2a/v1" : taskEndpointPath, config.trustmodel?.publicUrl);
     const card = finalizeAgentCard(config.agentCard, endpoint);
     try { res.set("Vary", "A2A-Version").json(encodeCard(card, versionOf(req.get("A2A-Version")))); }
     catch { res.status(400).json(versionError(null)); }
@@ -50,7 +50,7 @@ export function createA2AHandler(config: A2AEdgeConfig): Express {
     res.json({ status: "ok", agent: config.agentCard.name });
   });
 
-  app.post(taskEndpointPath, async (req, res) => {
+  app.post([taskEndpointPath, "/a2a/v1"], async (req, res) => {
     await handleJsonRpcRequest(req, res, config);
   });
 
@@ -68,12 +68,14 @@ async function handleJsonRpcRequest(
   config: A2AEdgeConfig,
 ): Promise<void> {
   const rpcId = extractRpcId(req.body);
+  const compatibility = compatibilityRequest(req.body, req.get("A2A-Version"), req.path);
   let version;
   let message: Message;
   try {
     version = versionOf(req.get("A2A-Version"));
+    if (req.path === "/a2a/v1" && version !== "1.0") { res.json(versionError(rpcId)); return; }
   } catch { res.json(versionError(rpcId)); return; }
-  try { message = decodeRequest(req.body, version); }
+  try { message = compatibility ? decodeCompatibility(req.body) : decodeRequest(req.body, version); }
   catch (error) { res.json(error); return; }
   const taskId = randomUUID(); // Internal telemetry identifier, not a protocol Task.
   const contextId = message.contextId || randomUUID();
@@ -82,8 +84,9 @@ async function handleJsonRpcRequest(
   const startedAt = Date.now();
   try {
     const reply = await config.onTask(ctx);
+    const result = encodeReply(reply, contextId, randomUUID(), compatibility ? "1.0" : version);
     res.json({ jsonrpc: "2.0", id: rpcId,
-      result: encodeReply(reply, contextId, randomUUID(), version) });
+      result: compatibility ? { ...(result as {message: object}).message, role: 2, taskId } : result });
 
     if (config.trustmodel) {
       void pushCompletedEvent(ctx, reply, startedAt, config, req);

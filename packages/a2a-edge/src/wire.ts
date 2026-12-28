@@ -86,3 +86,18 @@ export function encodeCard(card: AgentCard, version: WireVersion) {
       Object.entries(requirement.schemes).map(([name, scopes]) => [name, scopes.list]))),
   };
 }
+
+// Pre-release clients used hybrid messages on /a2a without a version header.
+// Keep that migration shim off the advertised native endpoint entirely.
+export function compatibilityRequest(body: unknown, header: string | null | undefined, path: string): boolean {
+  if (header?.trim() || path !== "/a2a" || !record(body)) return false;
+  const message = record(body.params) && record(body.params.message) ? body.params.message : {};
+  return body.method === "SendMessage" || (body.method === "message/send" && message.role === 1);
+}
+export function decodeCompatibility(body: unknown): Message {
+  const value = body as {params?: {message?: Record<string, unknown>}};
+  const message = value?.params?.message;
+  return decodeRequest({ ...(body as object), method: "SendMessage", params: {message: {
+    ...message, taskId: undefined, role: "ROLE_USER",
+  }} }, "1.0");
+}

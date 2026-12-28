@@ -31,8 +31,8 @@ describe.each(["Fetch", "Express"])("%s pinned A2A wire contract (TRUS-2838)", t
     }
   });
   afterAll(async () => { if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve())); });
-  const request = async (body: unknown, version: string | null = "1.0") => {
-    const response = await fetchImpl(`${base}/a2a`, { method: "POST", headers: {
+  const request = async (body: unknown, version: string | null = "1.0", path = "/a2a/v1") => {
+    const response = await fetchImpl(`${base}${path}`, { method: "POST", headers: {
       "Content-Type": "application/json", ...(version === null ? {} : { "A2A-Version": version }),
     }, body: typeof body === "string" ? body : JSON.stringify(body) });
     return response.json();
@@ -52,10 +52,16 @@ describe.each(["Fetch", "Express"])("%s pinned A2A wire contract (TRUS-2838)", t
     expect(config.onTask.mock.calls.length).toBe(before);
   });
   it("C13 uses actual legacy message/role/part shapes when the header is missing", async () => {
-    const reply = await request(envelope("0.3"), null);
+    const reply = await request(envelope("0.3"), null, "/a2a");
     expect(reply.result).toMatchObject({ kind: "message", role: "agent" });
     expect(reply.result.parts[0]).toMatchObject({ kind: "text", text: "synthetic reply" });
-    expect((await request(envelope(), null)).error.code).toBe(-32601);
+    expect((await request(envelope(), null)).error.code).toBe(-32009);
+  });
+  it("preserves headerless hybrid clients only on the original endpoint", async () => {
+    const reply = await request(envelope(), null, "/a2a");
+    expect(reply.result.role).toBe(2);
+    expect(reply.result.parts[0].text).toBe("synthetic reply");
+    expect(reply.result.message).toBeUndefined();
   });
   it("C09 handles malformed JSON and invalid envelopes", async () => {
     expect((await request("{")).error.code).toBe(-32700);

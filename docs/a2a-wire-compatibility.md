@@ -3,15 +3,20 @@
 TRUS-2814 / TRUS-2838 / TRUS-2968. SDK: exactly `@a2a-js/sdk@1.3.0`.
 Specification: <https://a2a-protocol.org/v1.0.0/specification/>.
 
-Send `A2A-Version: 1.0` and JSON-RPC `SendMessage` to `/a2a`. Responses contain
+Send `A2A-Version: 1.0` and JSON-RPC `SendMessage` to the advertised `/a2a/v1` endpoint. Responses contain
 `result.message`, canonical named roles and flattened JSON Parts. Handlers receive
 SDK Message/Part models; use `readText`, `textPart` and `dataPart` rather than
 serializing generated models yourself. Both Express and Fetch use the same codec.
 
-Missing/empty version headers mean **0.3**, not 1.0. Legacy clients must use
+On strict `/a2a/v1`, missing/empty version headers mean **0.3** and are rejected
+because this endpoint advertises 1.0 only. On `/a2a`, true 0.3 requests are supported. Legacy clients must use
 `message/send`, `kind: message`, role `user`, and text/data Parts with their `kind`
 discriminator. Legacy responses are bare Messages with role `agent`. Unknown
-versions fail with VersionNotSupportedError. No automatic downgrade is performed.
+versions fail with VersionNotSupportedError. No automatic downgrade is performed. The original `/a2a` path also retains a
+deprecated pre-release compatibility shim for headerless `SendMessage` and numeric
+role `message/send` clients, returning their original bare numeric-role response.
+That shim is not advertised as a conformant 1.0 endpoint. New clients must use the
+strict advertised endpoint and version header.
 Discovery returns the corresponding card shape and `Vary: A2A-Version`.
 
 This is a synchronous, standalone Message adapter. Its internal telemetry `taskId`
