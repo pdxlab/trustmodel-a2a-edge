@@ -84,10 +84,14 @@ describe.each(["Fetch", "Express"])("%s pinned A2A wire contract (TRUS-2838)", t
     expect((await request(body)).error.code).toBe(-32001);
   });
   it("C02 emits version-specific Agent Cards", async () => {
-    const current = await (await fetchImpl(`${base}/.well-known/agent-card.json`, {headers: {"A2A-Version":"1.0"}})).json();
+    const currentResponse = await fetchImpl(`${base}/.well-known/agent-card.json`, {headers: {"A2A-Version":"1.0"}});
+    expect(currentResponse.headers.get("Vary")).toContain("A2A-Version");
+    const current = await currentResponse.json();
     expect(AgentCard.fromJSON(current).supportedInterfaces[0]?.protocolVersion).toBe("1.0");
     expect(current.url).toBeUndefined();
-    const legacy = await (await fetchImpl(`${base}/.well-known/agent-card.json`)).json();
+    const legacyResponse = await fetchImpl(`${base}/.well-known/agent-card.json`);
+    expect(legacyResponse.headers.get("Vary")).toContain("A2A-Version");
+    const legacy = await legacyResponse.json();
     expect(legacy.protocolVersion).toBe("0.3");
     expect(legacy.url).toContain("/a2a");
   });
