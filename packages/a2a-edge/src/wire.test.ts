@@ -60,6 +60,7 @@ describe.each(["Fetch", "Express"])("%s pinned A2A wire contract (TRUS-2838)", t
   it("preserves headerless hybrid clients only on the original endpoint", async () => {
     const reply = await request(envelope(), null, "/a2a");
     expect(reply.result.role).toBe(2);
+    expect(reply.result.taskId).toBeUndefined();
     expect(reply.result.parts[0].text).toBe("synthetic reply");
     expect(reply.result.message).toBeUndefined();
   });

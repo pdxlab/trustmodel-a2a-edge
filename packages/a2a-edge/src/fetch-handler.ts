@@ -73,7 +73,7 @@ async function handleTask(request: Request, config: A2AEdgeConfig): Promise<Resp
     const reply = await config.onTask(ctx);
     const result = encodeReply(reply, contextId, randomUUID(), compatibility ? "1.0" : version);
     const response = json({ jsonrpc: "2.0", id: rpcId,
-      result: compatibility ? { ...(result as {message: object}).message, role: 2, taskId } : result });
+      result: compatibility ? { ...(result as {message: object}).message, role: 2 } : result });
     // Fire-and-forget. Under Workers, if the enclosing runtime provides
     // ExecutionContext, callers can waitUntil() this promise; here we just
     // let it hang off the event loop.
@@ -82,12 +82,13 @@ async function handleTask(request: Request, config: A2AEdgeConfig): Promise<Resp
     }
     return response;
   } catch (err) {
-    reportTaskFailure(err, ctx, config);
+    const executionId = randomUUID();
+    reportTaskFailure(err, ctx, config, executionId);
     const message = "Agent execution failed";
     if (config.trustmodel) {
       void pushFailedEvent(ctx, message, startedAt, config, request);
     }
-    return json(jsonRpcError(rpcId, -32603, "Agent execution failed"));
+    return json({ ...jsonRpcError(rpcId, -32603, "Agent execution failed"), error: { code: -32603, message: "Agent execution failed", data: { executionId } } });
   }
 }
 

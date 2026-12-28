@@ -109,6 +109,8 @@ export interface A2AWebhookEvent {
 /** Non-content diagnostic suitable for server-side logs/metrics. */
 export interface TaskFailureDiagnostic {
   code: "AGENT_EXECUTION_FAILED";
+  /** Public error correlation UUID, separate from internal task identity. */
+  executionId: string;
   taskId: string;
   contextIdHash: string;
   errorClass: "TypeError" | "RangeError" | "Error" | "NonError";

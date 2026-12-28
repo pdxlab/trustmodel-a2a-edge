@@ -91,6 +91,11 @@ describe.each(["Fetch", "Express"])("%s inbound controls (TRUS-2814)", transport
         const body=envelope(); Object.assign(body.params.message,{contextId:"synthetic-context-secret"});
         const response=await (await send(body,{"A2A-Version":"1.0"})).json();
         expect(response.error.message).toBe("Agent execution failed");
+        expect(response.error.data.executionId).toMatch(/^[a-f0-9-]{36}$/);
+        const diagnostic=log.mock.calls[0]![1] as {executionId:string;taskId:string};
+        expect(diagnostic.executionId).toBe(response.error.data.executionId);
+        expect(diagnostic.taskId).not.toBe(response.error.data.executionId);
+        expect(response.error.data.taskId).toBeUndefined();
         expect(log).toHaveBeenCalledWith("A2A task failed",expect.objectContaining({code:"AGENT_EXECUTION_FAILED",errorClass:"TypeError",contextIdHash:expect.stringMatching(/^[a-f0-9]{64}$/)}));
         expect(JSON.stringify(log.mock.calls)).not.toContain("synthetic-error-secret");
         expect(JSON.stringify(log.mock.calls)).not.toContain("synthetic-context-secret");

@@ -91,15 +91,16 @@ async function handleJsonRpcRequest(
     const reply = await config.onTask(ctx);
     const result = encodeReply(reply, contextId, randomUUID(), compatibility ? "1.0" : version);
     res.json({ jsonrpc: "2.0", id: rpcId,
-      result: compatibility ? { ...(result as {message: object}).message, role: 2, taskId } : result });
+      result: compatibility ? { ...(result as {message: object}).message, role: 2 } : result });
 
     if (config.trustmodel) {
       void pushCompletedEvent(ctx, reply, startedAt, config, req);
     }
   } catch (err) {
-    reportTaskFailure(err, ctx, config);
+    const executionId = randomUUID();
+    reportTaskFailure(err, ctx, config, executionId);
     const message = "Agent execution failed";
-    res.json(jsonRpcError(rpcId, -32603, "Agent execution failed"));
+    res.json({ ...jsonRpcError(rpcId, -32603, "Agent execution failed"), error: { code: -32603, message: "Agent execution failed", data: { executionId } } });
     if (config.trustmodel) {
       void pushFailedEvent(ctx, message, startedAt, config, req);
     }

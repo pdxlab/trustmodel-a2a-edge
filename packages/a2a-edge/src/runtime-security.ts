@@ -44,9 +44,10 @@ export function runtimeAgentCard(config: A2AEdgeConfig, endpoint: string): Agent
 }
 
 /** Safe diagnostic only: never copy error messages/stacks or caller content. */
-export function reportTaskFailure(error: unknown, ctx: TaskContext, config: A2AEdgeConfig): void {
+export function reportTaskFailure(error: unknown, ctx: TaskContext, config: A2AEdgeConfig, executionId: string): void {
   const diagnostic: TaskFailureDiagnostic = {
     code: "AGENT_EXECUTION_FAILED",
+    executionId,
     taskId: ctx.taskId,
     contextIdHash: createHash("sha256").update(ctx.contextId).digest("hex"),
     errorClass: error instanceof TypeError ? "TypeError" : error instanceof RangeError ? "RangeError" :
