@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { AgentCard } from "@a2a-js/sdk";
 import { finalizeAgentCard } from "./agent-card.js";
 import type { A2AEdgeConfig, TaskContext, TaskFailureDiagnostic } from "./types.js";
@@ -49,7 +49,6 @@ export function reportTaskFailure(error: unknown, ctx: TaskContext, config: A2AE
     code: "AGENT_EXECUTION_FAILED",
     executionId,
     taskId: ctx.taskId,
-    contextIdHash: createHash("sha256").update(ctx.contextId).digest("hex"),
     errorClass: error instanceof TypeError ? "TypeError" : error instanceof RangeError ? "RangeError" :
       error instanceof Error ? "Error" : "NonError",
   };

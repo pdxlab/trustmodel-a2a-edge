@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
+import { pushWebhookEvent } from "./webhook.js";
 import { AgentCard } from "@a2a-js/sdk";
 import { createA2AFetchHandler } from "./fetch-handler.js";
 import { createA2AHandler } from "./handler.js";
@@ -96,7 +98,8 @@ describe.each(["Fetch", "Express"])("%s inbound controls (TRUS-2814)", transport
         expect(diagnostic.executionId).toBe(response.error.data.executionId);
         expect(diagnostic.taskId).not.toBe(response.error.data.executionId);
         expect(response.error.data.taskId).toBeUndefined();
-        expect(log).toHaveBeenCalledWith("A2A task failed",expect.objectContaining({code:"AGENT_EXECUTION_FAILED",errorClass:"TypeError",contextIdHash:expect.stringMatching(/^[a-f0-9]{64}$/)}));
+        expect(diagnostic).not.toHaveProperty("contextIdHash");
+        expect(log).toHaveBeenCalledWith("A2A task failed",expect.objectContaining({code:"AGENT_EXECUTION_FAILED",errorClass:"TypeError",executionId:expect.stringMatching(/^[a-f0-9-]{36}$/)}));
         expect(JSON.stringify(log.mock.calls)).not.toContain("synthetic-error-secret");
         expect(JSON.stringify(log.mock.calls)).not.toContain("synthetic-context-secret");
       });
@@ -112,6 +115,18 @@ describe.each(["Fetch", "Express"])("%s inbound controls (TRUS-2814)", transport
     });
   });
 
+  it("uses the documented part separator for webhook hash interoperability", async () => {
+    vi.mocked(pushWebhookEvent).mockClear();
+    await withHandler({agentCard:card,onTask:async()=>({parts:[textPart("synthetic-one"),textPart("synthetic-two")]}),trustmodel:{webhookUrl:"https://synthetic.invalid",webhookSecret:"synthetic",connectionId:"synthetic"}},async send=>{
+      const body=envelope(); body.params.message.parts=[{text:"synthetic-one"},{text:"synthetic-two"}];
+      await send(body,{"A2A-Version":"1.0"});
+      const event=vi.mocked(pushWebhookEvent).mock.calls[0]![0];
+      const expected=createHash("sha256").update("synthetic-one\u001esynthetic-two").digest("hex");
+      expect(event.inputHash).toBe(expected);
+      expect(event.outputHash).toBe(expected);
+    });
+  });
+
   it("fails closed when card requirements have no enforceable inbound authentication", () => {
     const source=AgentCard.fromJSON({...card,securitySchemes:{oauth:{oauth2SecurityScheme:{oauth2MetadataUrl:"https://synthetic.example/oauth"}}},securityRequirements:[{schemes:{oauth:{list:["synthetic-scope"]}}}]});
     const config={agentCard:source,onTask:async()=>({parts:[]})};
@@ -124,4 +139,17 @@ it("a configured key advertises enforced bearer authentication without disclosin
   const wire=AgentCard.toJSON(runtimeAgentCard(config,"https://synthetic.example/a2a/v1"));
   expect(wire).toMatchObject({securityRequirements:[{schemes:{trustmodelBearer:{}}}],securitySchemes:{trustmodelBearer:{httpAuthSecurityScheme:{scheme:"bearer"}}}});
   expect(JSON.stringify(wire)).not.toContain("synthetic-secret-key");
+});
+
+it("Express authenticates malformed and oversized bodies before parsing", async () => {
+  const onTask=vi.fn(async()=>({parts:[]}));
+  const server=createA2AHandler({agentCard:card,onTask,trustmodel:{apiKey:"synthetic",webhookUrl:"https://synthetic.invalid",webhookSecret:"synthetic",connectionId:"synthetic"}}).listen(0,"127.0.0.1");
+  await new Promise<void>(resolve=>server.once("listening",resolve));
+  try {
+    for (const body of ["{", "x".repeat(1024*1024+1)]) {
+      const response=await fetch(`http://127.0.0.1:${(server.address() as {port:number}).port}/a2a/v1`,{method:"POST",headers:{"Content-Type":"application/json"},body});
+      expect(response.status).toBe(401);
+    }
+    expect(onTask).not.toHaveBeenCalled();
+  } finally {await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });

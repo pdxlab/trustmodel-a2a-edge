@@ -30,7 +30,6 @@ import { newEventId, nowIsoTimestamp, pushWebhookEvent } from "./webhook.js";
 export function createA2AHandler(config: A2AEdgeConfig): Express {
   validateSecurity(config);
   const app = express();
-  app.use(express.json({ limit: "1mb" }));
 
   const taskEndpointPath = "/a2a";
 
@@ -51,7 +50,13 @@ export function createA2AHandler(config: A2AEdgeConfig): Express {
     res.json({ status: "ok", agent: config.agentCard.name });
   });
 
-  app.post([taskEndpointPath, "/a2a/v1"], async (req, res) => {
+  app.post([taskEndpointPath, "/a2a/v1"], (req, res, next) => {
+    if (!authorized(req.get("Authorization"), config)) {
+      res.set("WWW-Authenticate", "Bearer").status(401).json({ error: "unauthorized" });
+      return;
+    }
+    next();
+  }, express.json({ limit: "1mb" }), async (req, res) => {
     await handleJsonRpcRequest(req, res, config);
   });
 

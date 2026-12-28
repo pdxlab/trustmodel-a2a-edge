@@ -112,6 +112,5 @@ export interface TaskFailureDiagnostic {
   /** Public error correlation UUID, separate from internal task identity. */
   executionId: string;
   taskId: string;
-  contextIdHash: string;
   errorClass: "TypeError" | "RangeError" | "Error" | "NonError";
 }

@@ -167,7 +167,7 @@ function baseUrlFromRequest(request: Request): string {
 function hashParts(parts: readonly Part[]): string | undefined {
   if (!parts || parts.length === 0) return undefined;
   const h = createHash("sha256");
-  const SEP = "";
+  const SEP = "\u001e";
   parts.forEach((part, i) => {
     if (i > 0) h.update(SEP);
     if (part.content?.$case === "text") {

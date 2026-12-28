@@ -64,7 +64,7 @@ requirements are supported by the built-in authentication path.
 
 Agent execution errors return a generic safe client response. Server-side
 onTaskError receives only a stable diagnostic code, internal execution UUID,
-hashed context ID and allowlisted error class; the default emits those same
+allowlisted error class (no caller-derived context); the default emits those same
 fields to console.error. Neither path copies raw exception messages, stacks,
 inputs or outputs. Existing HMAC webhook authentication is unchanged.
 
