@@ -76,6 +76,17 @@ describe.each(["Fetch", "Express"])("%s inbound controls (TRUS-2814)", transport
     });
   });
 
+  it("headerless SendMessage rejects agent and malformed roles before execution", async () => {
+    const onTask=vi.fn(async()=>({parts:[]}));
+    await withHandler({agentCard:card,onTask},async send=>{
+      for (const role of ["ROLE_AGENT",2,null,undefined,"invalid"]) {
+        const body=envelope(); Object.assign(body.params.message,{role});
+        expect((await (await send(body,{},"/a2a")).json()).error.code).toBe(-32602);
+      }
+      expect(onTask).not.toHaveBeenCalled();
+    });
+  });
+
   it("strict native requests reject pre-release numeric roles before execution", async () => {
     const onTask = vi.fn(async () => ({parts:[]}));
     await withHandler({agentCard:card,onTask}, async send => {

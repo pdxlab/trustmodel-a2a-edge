@@ -49,7 +49,7 @@ export function decodeRequest(body: unknown, version: WireVersion): Message {
     throw rpcError(body.id, -32602, "Invalid contextId");
   }
   try {
-    return Message.fromJSON({ ...message, role: "ROLE_USER",
+    return Message.fromJSON({ ...message, role: message?.role === 1 ? "ROLE_USER" : message?.role,
       parts: message.parts.map(part => fromWirePart(part as Record<string, unknown>, version)) });
   } catch {
     throw rpcError(body.id, -32602, "Invalid message encoding");
@@ -109,6 +109,6 @@ export function decodeCompatibility(body: unknown): Message {
   const value = body as {id?: unknown; params?: {message?: Record<string, unknown>}};
   const message = value?.params?.message;
   return decodeRequest({ ...(body as object), id: value.id ?? null, method: "SendMessage", params: {message: {
-    ...message, role: "ROLE_USER",
+    ...message, role: message?.role === 1 ? "ROLE_USER" : message?.role,
   }} }, "1.0");
 }
