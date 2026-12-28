@@ -1,5 +1,5 @@
 // TRUS-2814 / TRUS-2838: one wire boundary for Express and Fetch.
-import { AgentCard, Message, Part, Role } from "@a2a-js/sdk";
+import { AgentCard, Message, Part } from "@a2a-js/sdk";
 import { VersionNotSupportedError, toJsonRpcError } from "@a2a-js/sdk/errors";
 import type { TaskReply } from "./types.js";
 
@@ -71,6 +71,18 @@ export function encodeReply(reply: TaskReply, contextId: string, messageId: stri
 export function encodeCard(card: AgentCard, version: WireVersion) {
   const canonical = AgentCard.toJSON(card) as Record<string, unknown>;
   if (version === "1.0") return canonical;
+  const securitySchemes: Record<string, unknown> = {};
+  const legacyTypes: Record<string, string> = { httpAuthSecurityScheme: "http", oauth2SecurityScheme: "oauth2",
+    openIdConnectSecurityScheme: "openIdConnect", apiKeySecurityScheme: "apiKey", mtlsSecurityScheme: "mutualTLS" };
+  for (const [name, value] of Object.entries(canonical.securitySchemes as Record<string, Record<string, unknown>> || {})) {
+    const field = Object.keys(value).find(key => key in legacyTypes);
+    if (!field || !record(value[field])) throw new Error("Unsupported legacy security scheme");
+    securitySchemes[name] = { type: legacyTypes[field], ...value[field] };
+  }
   return { ...canonical, protocolVersion: "0.3", url: card.supportedInterfaces[0]?.url,
-    preferredTransport: "JSONRPC", supportedInterfaces: undefined };
+    preferredTransport: "JSONRPC", supportedInterfaces: undefined, securityRequirements: undefined,
+    securitySchemes,
+    security: card.securityRequirements.map(requirement => Object.fromEntries(
+      Object.entries(requirement.schemes).map(([name, scopes]) => [name, scopes.list]))),
+  };
 }

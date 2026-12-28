@@ -25,12 +25,13 @@ export function finalizeAgentCard(
           },
         ];
 
-  return AgentCard.fromJSON({
-    capabilities: { streaming: false, pushNotifications: false, extendedAgentCard: false },
+  return {
+    ...AgentCard.fromJSON({}),
     defaultInputModes: ["text/plain", "application/json"],
     defaultOutputModes: ["text/plain", "application/json"],
     skills: [],
     ...partial,
-    supportedInterfaces,
-  });
+    capabilities: { extensions: [], ...partial.capabilities, streaming: false, pushNotifications: false, extendedAgentCard: false },
+    supportedInterfaces: supportedInterfaces.map(iface => ({ tenant: "", ...iface })),
+  };
 }

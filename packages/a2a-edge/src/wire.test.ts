@@ -5,6 +5,8 @@ import { ClientFactory, JsonRpcTransportFactory } from "@a2a-js/sdk/client";
 import { createA2AFetchHandler } from "./fetch-handler.js";
 import { createA2AHandler } from "./handler.js";
 import { textPart, dataPart, readText } from "./parts.js";
+import { finalizeAgentCard } from "./agent-card.js";
+import { encodeCard } from "./wire.js";
 
 const config = { agentCard: { name: "synthetic", description: "Conformance fixture", version: "test" },
   onTask: vi.fn(async () => ({ parts: [textPart("synthetic reply"), dataPart({ ok: true })] })) };
@@ -87,4 +89,18 @@ it("readText handles readonly part arrays and messages", () => {
   const parts = [textPart("synthetic")] as const;
   expect(readText(parts)).toBe("synthetic");
   expect(readText({ parts })).toBe("synthetic");
+});
+
+it("discovery retains SDK-native auth requirements and cannot advertise unimplemented streaming", () => {
+  const source = AgentCard.fromJSON({ name: "synthetic", description: "test", version: "test",
+    capabilities: { streaming: true },
+    securitySchemes: { bearer: { httpAuthSecurityScheme: { scheme: "bearer" } } },
+    securityRequirements: [{ schemes: { bearer: { list: [] } } }] });
+  const card = finalizeAgentCard(source, "https://example.test/a2a");
+  const native = encodeCard(card, "1.0");
+  expect(native.securityRequirements).toEqual([{ schemes: { bearer: {} } }]);
+  expect(card.capabilities?.streaming).toBe(false);
+  const legacy = encodeCard(card, "0.3");
+  expect(legacy.security).toEqual([{ bearer: [] }]);
+  expect(legacy.securitySchemes).toEqual({ bearer: { type: "http", scheme: "bearer" } });
 });
