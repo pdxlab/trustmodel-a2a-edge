@@ -1,4 +1,4 @@
-import type { AgentCard } from "@a2a-js/sdk";
+import { AgentCard } from "@a2a-js/sdk";
 import { A2A_PROTOCOL_VERSION } from "@a2a-js/sdk";
 
 /**
@@ -26,14 +26,12 @@ export function finalizeAgentCard(
         ];
 
   return {
-    protocolVersion: A2A_PROTOCOL_VERSION,
-    url: endpoint,
-    preferredTransport: "JSONRPC",
-    capabilities: { streaming: false, pushNotifications: false, extendedAgentCard: false },
+    ...AgentCard.fromJSON({}),
     defaultInputModes: ["text/plain", "application/json"],
     defaultOutputModes: ["text/plain", "application/json"],
     skills: [],
     ...partial,
-    supportedInterfaces,
-  } as AgentCard;
+    capabilities: { extensions: [], ...partial.capabilities, streaming: false, pushNotifications: false, extendedAgentCard: false },
+    supportedInterfaces: supportedInterfaces.map(iface => ({ tenant: "", ...iface })),
+  };
 }

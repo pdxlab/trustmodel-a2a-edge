@@ -1,6 +1,6 @@
 {
   "name": "@trustmodel/a2a-edge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Runtime library for A2A edge functions that connect a client's agent fleet to TrustModel (eval, monitoring, governance, AgentCert). Wraps @a2a-js/sdk with TrustModel-specific outbound webhook push (HMAC-signed), AGP policy annotation handling, and agent-card helpers.",
   "type": "module",
   "main": "./dist/index.js",
@@ -28,7 +28,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@a2a-js/sdk": "^1.3.0"
+    "@a2a-js/sdk": "1.3.0"
   },
   "peerDependencies": {
     "express": ">=4.19.0"

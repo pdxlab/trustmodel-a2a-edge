@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import express, { type Express, type Request, type Response } from "express";
 import type { Message, Part } from "@a2a-js/sdk";
-import { AGENT_CARD_PATH, Role } from "@a2a-js/sdk";
+import { AGENT_CARD_PATH } from "@a2a-js/sdk";
 
-import { finalizeAgentCard } from "./agent-card.js";
+import { decodeRequest, encodeReply, encodeCard, versionOf, versionError, compatibilityRequest, decodeCompatibility } from "./wire.js";
+import { authorized, validateSecurity, runtimeAgentCard, reportTaskFailure } from "./runtime-security.js";
 import type { A2AEdgeConfig, A2AWebhookEvent, TaskContext, TaskReply } from "./types.js";
 import { newEventId, nowIsoTimestamp, pushWebhookEvent } from "./webhook.js";
 
@@ -27,15 +28,16 @@ import { newEventId, nowIsoTimestamp, pushWebhookEvent } from "./webhook.js";
  *   GET  /healthz                      → liveness probe
  */
 export function createA2AHandler(config: A2AEdgeConfig): Express {
+  validateSecurity(config);
   const app = express();
-  app.use(express.json({ limit: "1mb" }));
 
   const taskEndpointPath = "/a2a";
 
   const serveCard = (req: Request, res: Response) => {
-    const endpoint = resolveEndpoint(req, taskEndpointPath, config.trustmodel?.publicUrl);
-    const card = finalizeAgentCard(config.agentCard, endpoint);
-    res.json(card);
+    const endpoint = resolveEndpoint(req, req.get("A2A-Version") === "1.0" ? "/a2a/v1" : taskEndpointPath, config.trustmodel?.publicUrl);
+    const card = runtimeAgentCard(config, endpoint);
+    try { res.set("Vary", "A2A-Version").json(encodeCard(card, versionOf(req.get("A2A-Version")))); }
+    catch { res.status(400).json(versionError(null)); }
   };
   // `AGENT_CARD_PATH` from the SDK is ".well-known/agent-card.json" (no
   // leading slash). Express needs the leading slash to register an absolute
@@ -48,10 +50,21 @@ export function createA2AHandler(config: A2AEdgeConfig): Express {
     res.json({ status: "ok", agent: config.agentCard.name });
   });
 
-  app.post(taskEndpointPath, async (req, res) => {
+  app.post([taskEndpointPath, "/a2a/v1"], (req, res, next) => {
+    if (!authorized(req.get("Authorization"), config)) {
+      res.set("WWW-Authenticate", "Bearer").status(401).json({ error: "unauthorized" });
+      return;
+    }
+    next();
+  }, express.json({ limit: "1mb" }), async (req, res) => {
     await handleJsonRpcRequest(req, res, config);
   });
 
+  app.use((error: unknown, _req: Request, res: Response, _next: import("express").NextFunction) => {
+    const status = (error as { status?: number }).status;
+    res.status(status === 413 ? 413 : 200).json(jsonRpcError(null,
+      status === 413 ? -32600 : -32700, status === 413 ? "Request too large" : "Invalid JSON"));
+  });
   return app;
 }
 
@@ -60,48 +73,39 @@ async function handleJsonRpcRequest(
   res: Response,
   config: A2AEdgeConfig,
 ): Promise<void> {
+  if (!authorized(req.get("Authorization"), config)) {
+    res.set("WWW-Authenticate", "Bearer").status(401).json({ error: "unauthorized" });
+    return;
+  }
   const rpcId = extractRpcId(req.body);
-  const method = typeof req.body?.method === "string" ? req.body.method : null;
-
-  if (!method || (method !== "message/send" && method !== "SendMessage")) {
-    res.json(jsonRpcError(rpcId, -32601, `Method not supported: ${method ?? "<none>"}`));
-    return;
-  }
-
-  const message = (req.body?.params?.message ?? null) as Message | null;
-  if (!message) {
-    res.json(jsonRpcError(rpcId, -32602, "params.message is required"));
-    return;
-  }
-
-  // `||` not `??`: aurora's client sends taskId="" when it has no prior
-  // task to continue, so we must treat "" as "missing" and mint one.
-  const taskId = (message as { taskId?: string }).taskId || randomUUID();
-  const contextId = (message as { contextId?: string }).contextId || randomUUID();
+  const compatibility = compatibilityRequest(req.body, req.get("A2A-Version"), req.path);
+  let version;
+  let message: Message;
+  try {
+    version = versionOf(req.get("A2A-Version"));
+    if (req.path === "/a2a/v1" && version !== "1.0") { res.json(versionError(rpcId)); return; }
+  } catch { res.json(versionError(rpcId)); return; }
+  try { message = compatibility ? decodeCompatibility(req.body) : decodeRequest(req.body, version); }
+  catch (error) { res.json(error); return; }
+  const taskId = randomUUID(); // Internal telemetry identifier, not a protocol Task.
+  const contextId = message.contextId || randomUUID();
   const ctx: TaskContext = { message, taskId, contextId };
 
   const startedAt = Date.now();
   try {
     const reply = await config.onTask(ctx);
-    const replyMessage: Message = {
-      messageId: randomUUID(),
-      role: Role.ROLE_AGENT,
-      parts: reply.parts,
-      taskId,
-      contextId,
-      metadata: reply.metadata,
-      extensions: [],
-      referenceTaskIds: [],
-    };
-
-    res.json({ jsonrpc: "2.0", id: rpcId, result: replyMessage });
+    const result = encodeReply(reply, contextId, randomUUID(), compatibility ? "1.0" : version);
+    res.json({ jsonrpc: "2.0", id: rpcId,
+      result: compatibility ? { ...(result as {message: object}).message, role: 2 } : result });
 
     if (config.trustmodel) {
       void pushCompletedEvent(ctx, reply, startedAt, config, req);
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    res.json(jsonRpcError(rpcId, -32603, `Agent execution failed: ${message}`));
+    const executionId = randomUUID();
+    reportTaskFailure(err, ctx, config, executionId);
+    const message = "Agent execution failed";
+    res.json({ ...jsonRpcError(rpcId, -32603, "Agent execution failed"), error: { code: -32603, message: "Agent execution failed", data: { executionId } } });
     if (config.trustmodel) {
       void pushFailedEvent(ctx, message, startedAt, config, req);
     }
@@ -187,7 +191,9 @@ function hashParts(parts: readonly Part[]): string | undefined {
   const SEP = "";
   parts.forEach((part, i) => {
     if (i > 0) h.update(SEP);
-    if ("text" in part && typeof part.text === "string") {
+    if (part.content?.$case === "text") {
+      h.update(part.content.value, "utf8");
+    } else if ("text" in part && typeof part.text === "string") {
       h.update(part.text, "utf8");
     } else {
       h.update(JSON.stringify(part), "utf8");

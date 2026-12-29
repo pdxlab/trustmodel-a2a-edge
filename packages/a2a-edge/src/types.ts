@@ -11,7 +11,7 @@ export type OnTaskHandler = (ctx: TaskContext) => Promise<TaskReply>;
 export interface TaskContext {
   /** The caller's inbound message, parsed from the JSON-RPC envelope. */
   readonly message: Message;
-  /** Stable task id (echoed from the request or generated). */
+  /** Internal per-execution telemetry UUID; never a caller-supplied or resumable protocol Task ID. */
   readonly taskId: string;
   /** Opaque conversation / correlation id (echoed from the request). */
   readonly contextId: string;
@@ -41,6 +41,8 @@ export interface A2AEdgeConfig {
   onTask: OnTaskHandler;
   /** TrustModel wiring. Omit to run the edge function without pushing events. */
   trustmodel?: TrustModelConfig;
+  /** Safe error diagnostics; defaults to console.error. No raw error text or stack is supplied. */
+  onTaskError?: (diagnostic: TaskFailureDiagnostic) => void;
 }
 
 export interface TrustModelConfig {
@@ -102,4 +104,13 @@ export interface A2AWebhookEvent {
   outputHash?: string;
   metadata?: Record<string, unknown>;
   error?: { message: string };
+}
+
+/** Non-content diagnostic suitable for server-side logs/metrics. */
+export interface TaskFailureDiagnostic {
+  code: "AGENT_EXECUTION_FAILED";
+  /** Public error correlation UUID, separate from internal task identity. */
+  executionId: string;
+  taskId: string;
+  errorClass: "TypeError" | "RangeError" | "Error" | "NonError";
 }
